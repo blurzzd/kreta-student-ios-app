@@ -17,11 +17,10 @@ public protocol KretaDataProvider: Sendable {
 }
 
 // MARK: - Live Verified API Implementation
-public final class LiveKretaDataProvider: KretaDataProvider, @unchecked Sendable {
+public actor LiveKretaDataProvider: KretaDataProvider {
     private let client: KretaAPIClient
     private let studentSession: StudentSession
     private var cachedGradesBootstrap: GradesBootstrapParams?
-    private let lock = NSLock()
 
     public init(client: KretaAPIClient, studentSession: StudentSession) {
         self.client = client
@@ -35,9 +34,15 @@ public final class LiveKretaDataProvider: KretaDataProvider, @unchecked Sendable
         async let unread = try? client.fetchJSON(.unreadMessagesRecheck(), as: UnreadMessagesCount.self, studentSession: studentSession)
 
         let layoutInfo = try await layout
-        let hq = (await locations)?.first(where: { $0.isHeadquarters }) ?? (await locations)?.first
-        let remainingSec = (await remainingRaw).flatMap { String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap(Int.init)
-        let unreadCount = (await unread)?.count ?? Int(layoutInfo.userMenu?.messageCount ?? "0") ?? 0
+        let resolvedLocations = await locations
+        let resolvedRemaining = await remainingRaw
+        let resolvedUnread = await unread
+
+        let hq = resolvedLocations?.first(where: { $0.isHeadquarters }) ?? resolvedLocations?.first
+        let remainingSec = resolvedRemaining
+            .flatMap { String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap(Int.init)
+        let unreadCount = resolvedUnread?.count ?? Int(layoutInfo.userMenu?.messageCount ?? "0") ?? 0
 
         return StudentProfile(
             displayName: layoutInfo.userMenu?.userName ?? "—",
@@ -67,21 +72,16 @@ public final class LiveKretaDataProvider: KretaDataProvider, @unchecked Sendable
     }
 
     private func ensureGradesBootstrap() async throws -> GradesBootstrapParams {
-        lock.lock()
         if let existing = cachedGradesBootstrap {
-            lock.unlock()
             return existing
         }
-        lock.unlock()
 
         let htmlData = try await client.fetchData(.gradesBootstrapPage(), studentSession: studentSession, cacheTTL: 300)
         let html = String(data: htmlData, encoding: .utf8) ?? ""
         guard let parsed = HTMLUtilities.parseGradesBootstrapHTML(html) else {
             throw KretaError.decodingFailure("Missing grades bootstrap parameters")
         }
-        lock.lock()
         cachedGradesBootstrap = parsed
-        lock.unlock()
         return parsed
     }
 

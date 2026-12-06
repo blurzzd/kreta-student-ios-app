@@ -16,72 +16,139 @@ public struct LoginView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    // Header
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "graduationcap.fill")
-                                .font(.system(size: 30, weight: .semibold))
-                                .foregroundStyle(.tint)
-                                .frame(width: 54, height: 54)
-                                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(l10n.t("login.title"))
-                                    .font(.title2.weight(.bold))
-                                Text(l10n.t("login.subtitle"))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 26) {
+                    // Top Quick Language Bar
+                    HStack {
+                        StatusPill(l10n.t("login.secureBadge"), tint: .secondary, icon: "lock.shield.fill")
+                        Spacer()
+                        Menu {
+                            ForEach(AppLanguage.allCases) { lang in
+                                Button {
+                                    Haptics.selection()
+                                    withAnimation(.snappy) {
+                                        l10n.setLanguage(lang)
+                                    }
+                                } label: {
+                                    if l10n.language == lang {
+                                        Label(lang.nativeDisplayName, systemImage: "checkmark")
+                                    } else {
+                                        Text(lang.nativeDisplayName)
+                                    }
+                                }
                             }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "globe")
+                                    .font(.caption.weight(.semibold))
+                                Text(l10n.language.rawValue.uppercased())
+                                    .font(.caption.weight(.bold))
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
                         }
                     }
-                    .padding(.top, 12)
+
+                    // Editorial Welcome Hero
+                    VStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.accentColor.opacity(0.12))
+                                .frame(width: 96, height: 96)
+                                .blur(radius: 14)
+
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 76, height: 76)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(Color.accentColor.opacity(0.14))
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .strokeBorder(Color.accentColor.opacity(0.30), lineWidth: 1.2)
+                                }
+                                .shadow(color: Color.accentColor.opacity(0.18), radius: 16, x: 0, y: 8)
+
+                            Image(systemName: "graduationcap.fill")
+                                .font(.system(size: 34, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+
+                        VStack(spacing: 6) {
+                            Text(l10n.t("login.title"))
+                                .font(.system(size: 30, weight: .bold, design: .rounded))
+                            Text(l10n.t("login.subtitle"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 12)
+                        }
+                    }
+                    .padding(.top, 10)
 
                     if appState.sessionExpiredNotice {
                         ErrorBannerView(message: l10n.t("error.sessionExpired"), onRetry: nil)
                     }
 
-                    // School Search Card
-                    VStack(alignment: .leading, spacing: 12) {
+                    // School Search & Official OIDC Card
+                    VStack(alignment: .leading, spacing: 14) {
                         Text(l10n.t("login.searchSchool"))
                             .font(.headline)
 
                         if let selected = selectedInstitute {
                             HStack(spacing: 12) {
                                 Image(systemName: "building.columns.fill")
-                                    .foregroundStyle(.tint)
+                                    .font(.title3)
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 40, height: 40)
+                                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(l10n.t("login.selectedSchool"))
-                                        .font(.caption)
+                                    Text(l10n.t("login.selectedSchool").uppercased())
+                                        .font(.caption2.weight(.semibold))
+                                        .tracking(0.6)
                                         .foregroundStyle(.secondary)
                                     Text(selected.displayName)
-                                        .font(.subheadline.weight(.medium))
+                                        .font(.subheadline.weight(.semibold))
                                         .lineLimit(2)
                                 }
                                 Spacer()
-                                Button(l10n.t("login.changeSchool")) {
-                                    withAnimation(.snappy) {
+                                Button {
+                                    Haptics.selection()
+                                    withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
                                         selectedInstitute = nil
                                     }
+                                } label: {
+                                    Text(l10n.t("login.changeSchool"))
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color.primary.opacity(0.06), in: Capsule())
                                 }
-                                .font(.subheadline.weight(.medium))
                             }
-                            .padding(14)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .padding(12)
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                             Button {
+                                Haptics.impact(.medium)
                                 showWebLogin = true
                             } label: {
-                                HStack {
-                                    Image(systemName: "arrow.up.right.square.fill")
+                                HStack(spacing: 8) {
+                                    Image(systemName: "person.badge.key.fill")
                                     Text(l10n.t("login.signInOfficial"))
                                         .fontWeight(.semibold)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
+                                .padding(.vertical, 15)
+                                .foregroundStyle(.white)
+                                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                .shadow(color: Color.accentColor.opacity(0.28), radius: 10, x: 0, y: 5)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .buttonStyle(SpringCardButtonStyle())
 
                             Text(l10n.t("login.signInHint"))
                                 .font(.caption)
@@ -109,8 +176,9 @@ public struct LoginView: View {
                                     }
                                 }
                             }
-                            .padding(12)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 13)
+                            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
                             if let err = searchError {
                                 Text(err)
@@ -120,85 +188,76 @@ public struct LoginView: View {
 
                             if !searchResults.isEmpty {
                                 VStack(spacing: 0) {
-                                    ForEach(searchResults.prefix(8)) { item in
+                                    ForEach(searchResults.prefix(7)) { item in
                                         Button {
-                                            withAnimation(.snappy) {
+                                            Haptics.impact(.light)
+                                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                                                 selectedInstitute = item
                                             }
                                         } label: {
-                                            HStack(spacing: 10) {
+                                            HStack(spacing: 12) {
                                                 Image(systemName: "building.columns")
-                                                    .foregroundStyle(.secondary)
+                                                    .font(.subheadline)
+                                                    .foregroundStyle(Color.accentColor)
                                                 Text(item.displayName)
                                                     .font(.subheadline)
                                                     .foregroundStyle(.primary)
                                                     .multilineTextAlignment(.leading)
                                                 Spacer()
                                                 Image(systemName: "chevron.right")
-                                                    .font(.caption)
+                                                    .font(.caption.weight(.semibold))
                                                     .foregroundStyle(.tertiary)
                                             }
-                                            .padding(.vertical, 11)
+                                            .padding(.vertical, 12)
                                             .padding(.horizontal, 12)
                                         }
-                                        if item.id != searchResults.prefix(8).last?.id {
-                                            Divider().padding(.leading, 36)
+                                        if item.id != searchResults.prefix(7).last?.id {
+                                            Divider().padding(.leading, 38)
                                         }
                                     }
                                 }
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             } else if query.trimmingCharacters(in: .whitespaces).count >= 2 && !isSearching && searchError == nil {
                                 Text(l10n.t("login.noSchoolsFound"))
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                    .padding(.top, 4)
                             }
                         }
                     }
+                    .surfaceCard(padding: 18)
 
-                    Divider()
+                    // Interactive Demo Mode Preview Card
+                    Button {
+                        Haptics.impact(.medium)
+                        appState.enterDemoMode()
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "sparkles")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.indigo)
+                                .frame(width: 44, height: 44)
+                                .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
 
-                    // Demo / Preview Card
-                    VStack(alignment: .leading, spacing: 10) {
-                        Button {
-                            appState.enterDemoMode()
-                        } label: {
-                            HStack {
-                                Image(systemName: "sparkles")
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(l10n.t("login.tryDemo"))
-                                    .fontWeight(.semibold)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(l10n.t("login.demoHint"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.leading)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.indigo)
                         }
-                        .buttonStyle(.bordered)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                        Text(l10n.t("login.demoHint"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        .surfaceCard(padding: 16, tint: .indigo)
                     }
-
-                    // Inline Language Quick Toggle on Login
-                    HStack {
-                        Label(l10n.t("settings.language"), systemImage: "globe")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { l10n.language },
-                            set: { l10n.setLanguage($0) }
-                        )) {
-                            ForEach(AppLanguage.allCases) { lang in
-                                Text(lang.nativeDisplayName).tag(lang)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 170)
-                    }
-                    .padding(.top, 8)
+                    .buttonStyle(SpringCardButtonStyle())
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
             }
             .background(Color(.systemGroupedBackground))
             .sheet(isPresented: $showWebLogin) {

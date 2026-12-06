@@ -9,84 +9,120 @@ public struct AttendanceView: View {
     public init() {}
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
                 if let error = viewModel.error {
                     ErrorBannerView(message: error.localizedMessage(using: l10n)) {
                         Task { await viewModel.load(using: appState.dataProvider) }
                     }
                 }
 
-                // Summary Row
+                // Apple Health-style Attendance Ring Hero Card
                 let summary = viewModel.summary
-                HStack(spacing: 10) {
-                    summaryCard(value: "\(summary.excusedAbsences)", label: l10n.t("attendance.excused"), tint: .green)
-                    summaryCard(value: "\(summary.unexcusedAbsences)", label: l10n.t("attendance.unexcused"), tint: summary.unexcusedAbsences > 0 ? .red : .secondary)
-                    summaryCard(value: l10n.t("common.minutesShort", summary.totalDelayMinutes), label: l10n.t("attendance.delays"), tint: .orange)
-                }
+                let totalAbs = summary.excusedAbsences + summary.unexcusedAbsences
+                let excusedRatio = totalAbs > 0 ? Double(summary.excusedAbsences) / Double(totalAbs) : 1.0
 
-                Picker("", selection: $viewModel.filter) {
-                    Text(l10n.t("attendance.filter.all")).tag(AttendanceFilter.all)
-                    Text(l10n.t("attendance.filter.absences")).tag(AttendanceFilter.absences)
-                    Text(l10n.t("attendance.filter.delays")).tag(AttendanceFilter.delays)
+                HStack(spacing: 18) {
+                    RingGaugeView(
+                        progress: excusedRatio,
+                        tint: summary.unexcusedAbsences > 0 ? .orange : .green,
+                        lineWidth: 10,
+                        size: 84
+                    ) {
+                        VStack(spacing: 0) {
+                            Text("\(totalAbs)")
+                                .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
+                            Text(l10n.t("attendance.filter.absences"))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        statRow(color: .green, label: l10n.t("attendance.excused"), value: "\(summary.excusedAbsences)")
+                        statRow(color: summary.unexcusedAbsences > 0 ? .red : .secondary, label: l10n.t("attendance.unexcused"), value: "\(summary.unexcusedAbsences)")
+                        statRow(color: .orange, label: l10n.t("attendance.delays"), value: l10n.t("common.minutesShort", summary.totalDelayMinutes))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .pickerStyle(.segmented)
+                .surfaceCard(padding: 18)
+
+                AnimatedPillPicker(
+                    options: AttendanceFilter.allCases,
+                    selection: $viewModel.filter,
+                    titleProvider: { f in
+                        switch f {
+                        case .all: return l10n.t("attendance.filter.all")
+                        case .absences: return l10n.t("attendance.filter.absences")
+                        case .delays: return l10n.t("attendance.filter.delays")
+                        }
+                    }
+                )
 
                 if viewModel.isLoading && viewModel.items.isEmpty {
-                    ProgressView(l10n.t("common.loading"))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 36)
+                    VStack(spacing: 10) {
+                        SkeletonCardView(height: 82)
+                        SkeletonCardView(height: 82)
+                    }
                 } else if viewModel.filteredItems.isEmpty {
                     EmptyStateCard(icon: "checkmark.shield", message: l10n.t("attendance.empty"))
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 10) {
                         ForEach(viewModel.filteredItems) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(item.subjectName ?? item.typeName)
-                                        .font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    if item.isDelay, let mins = item.delayMinutes {
-                                        StatusPill(l10n.t("common.minutesShort", mins), tint: .orange, icon: "clock")
-                                    }
-                                    StatusPill(
-                                        item.isExcused ? l10n.t("attendance.excused") : l10n.t("attendance.unexcused"),
-                                        tint: item.isExcused ? .green : .red
-                                    )
-                                }
+                            let stripeColor: Color = item.isExcused ? .green : (item.isDelay ? .orange : .red)
+                            HStack(alignment: .top, spacing: 12) {
+                                RoundedRectangle(cornerRadius: 2.5)
+                                    .fill(stripeColor)
+                                    .frame(width: 4)
+                                    .padding(.vertical, 2)
 
-                                if let excuse = item.excuseTypeName, !excuse.isEmpty {
-                                    Text("\(l10n.t("attendance.excuseType")): \(excuse)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let comment = item.comment, !comment.isEmpty {
-                                    Text(comment)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text(item.subjectName ?? item.typeName)
+                                            .font(.subheadline.weight(.semibold))
+                                        Spacer()
+                                        if item.isDelay, let mins = item.delayMinutes {
+                                            StatusPill(l10n.t("common.minutesShort", mins), tint: .orange, icon: "clock")
+                                        }
+                                        StatusPill(
+                                            item.isExcused ? l10n.t("attendance.excused") : l10n.t("attendance.unexcused"),
+                                            tint: item.isExcused ? .green : .red
+                                        )
+                                    }
 
-                                HStack {
-                                    if let period = item.periodNumber {
-                                        Text(l10n.t("common.periodFormat", period))
-                                            .font(.caption2)
+                                    if let excuse = item.excuseTypeName, !excuse.isEmpty {
+                                        Text("\(l10n.t("attendance.excuseType")): \(excuse)")
+                                            .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
-                                    if let teacher = item.teacherName {
-                                        Text("• \(teacher)")
-                                            .font(.caption2)
+                                    if let comment = item.comment, !comment.isEmpty {
+                                        Text(comment)
+                                            .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
-                                    Spacer()
-                                    if let date = item.date {
-                                        Text(KretaDateParser.shortDateString(from: date, locale: l10n.locale))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+
+                                    HStack {
+                                        if let period = item.periodNumber {
+                                            Text(l10n.t("common.periodFormat", period))
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if let teacher = item.teacherName {
+                                            Text("• \(teacher)")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if let date = item.date {
+                                            Text(KretaDateParser.shortDateString(from: date, locale: l10n.locale))
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
                             }
-                            .padding(14)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .surfaceCard(cornerRadius: 16, padding: 14)
                         }
                     }
                 }
@@ -105,18 +141,16 @@ public struct AttendanceView: View {
         }
     }
 
-    private func summaryCard(value: String, label: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(tint)
+    private func statRow(color: Color, label: String, value: String) -> some View {
+        HStack {
+            Circle().fill(color).frame(width: 8, height: 8)
             Text(label)
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+            Spacer()
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(.primary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

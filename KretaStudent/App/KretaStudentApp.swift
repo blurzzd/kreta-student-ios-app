@@ -39,7 +39,7 @@ private struct RootContainerView: View {
                 TabView(selection: $selectedTab) {
                     DashboardView(selectedTab: $selectedTab)
                         .tabItem {
-                            Label(l10n.t("tab.dashboard"), systemImage: "square.grid.2x2")
+                            Label(l10n.t("tab.dashboard"), systemImage: "square.grid.2x2.fill")
                         }
                         .tag(AppTab.dashboard)
 
@@ -63,7 +63,7 @@ private struct RootContainerView: View {
 
                     MoreHubView()
                         .tabItem {
-                            Label(l10n.t("tab.more"), systemImage: "ellipsis.circle")
+                            Label(l10n.t("tab.more"), systemImage: "ellipsis.circle.fill")
                         }
                         .tag(AppTab.more)
                 }
@@ -71,46 +71,119 @@ private struct RootContainerView: View {
                 LoginView()
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: appState.isAuthenticated)
+        .animation(.easeInOut(duration: 0.25), value: appState.isAuthenticated)
     }
 }
 
 private struct MoreHubView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var l10n: LocalizationManager
+    @State private var studentName: String = ""
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    NavigationLink {
-                        AttendanceView()
-                    } label: {
-                        Label(l10n.t("more.attendance"), systemImage: "clock.badge.exclamationmark")
-                    }
-
-                    NavigationLink {
-                        AnnouncementsView()
-                    } label: {
-                        Label(l10n.t("more.announcements"), systemImage: "bell.badge")
-                    }
-                }
-
-                Section {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    // Student Hub Identity Banner
                     NavigationLink {
                         ProfileView()
                     } label: {
-                        Label(l10n.t("more.profile"), systemImage: "person.crop.circle")
+                        HStack(spacing: 14) {
+                            AvatarMonogramView(name: studentName.isEmpty ? "K" : studentName, size: 54)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(studentName.isEmpty ? l10n.t("profile.student") : studentName)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text(appState.session?.instituteName ?? "")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .surfaceCard(padding: 16)
                     }
+                    .buttonStyle(SpringCardButtonStyle())
 
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        Label(l10n.t("more.settings"), systemImage: "gearshape")
+                    // Academic Tools Group
+                    VStack(spacing: 0) {
+                        hubRow(
+                            destination: AttendanceView(),
+                            icon: "clock.badge.exclamationmark.fill",
+                            tint: .orange,
+                            title: l10n.t("more.attendance")
+                        )
+                        Divider().padding(.leading, 56)
+                        hubRow(
+                            destination: AnnouncementsView(),
+                            icon: "bell.badge.fill",
+                            tint: .purple,
+                            title: l10n.t("more.announcements")
+                        )
                     }
+                    .surfaceCard(padding: 4)
+
+                    // Account & Preferences Group
+                    VStack(spacing: 0) {
+                        hubRow(
+                            destination: ProfileView(),
+                            icon: "person.crop.circle.fill",
+                            tint: .blue,
+                            title: l10n.t("more.profile")
+                        )
+                        Divider().padding(.leading, 56)
+                        hubRow(
+                            destination: SettingsView(),
+                            icon: "gearshape.fill",
+                            tint: .gray,
+                            title: l10n.t("more.settings")
+                        )
+                    }
+                    .surfaceCard(padding: 4)
+                }
+                .padding(AppTheme.contentPadding)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(l10n.t("more.title"))
+            .task {
+                if let profile = try? await appState.dataProvider.loadProfile() {
+                    studentName = profile.displayName
                 }
             }
-            .navigationTitle(l10n.t("more.title"))
+        }
+    }
+
+    private func hubRow<Destination: View>(
+        destination: Destination,
+        icon: String,
+        tint: Color,
+        title: String
+    ) -> some View {
+        NavigationLink {
+            destination
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(tint, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
         }
     }
 }

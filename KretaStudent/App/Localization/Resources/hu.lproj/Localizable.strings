@@ -49,6 +49,20 @@
 "dashboard.attendanceOverview" = "Mulasztások összesítése";
 "dashboard.announcements" = "Feljegyzések és hírek";
 "dashboard.maintenanceBanner" = "Tervezett KRÉTA karbantartás (%d perc).";
+"dashboard.minutesLeft" = "%d perc hátra";
+"dashboard.startsInMinutes" = "%d perc múlva";
+"dashboard.dueToday" = "Ma";
+"dashboard.dueTomorrow" = "Holnap";
+"dashboard.inDays" = "%d nap múlva";
+"dashboard.daysShort" = "%d n";
+"dashboard.quickGlance" = "Gyors áttekintés";
+"homework.progressFormat" = "%d / %d kész";
+"announcements.filter.all" = "Összes";
+"grades.aboveClassAverage" = "Osztályátlag felett (+%.2f)";
+"grades.belowClassAverage" = "Osztályátlag alatt (%.2f)";
+"grades.equalClassAverage" = "Osztályátlaggal egyező";
+"more.schoolDayHub" = "Tanulói központ";
+"login.secureBadge" = "Hivatalos KRÉTA OIDC • Kulcskarika védelem";
 
 /* Timetable */
 "timetable.title" = "Órarend";

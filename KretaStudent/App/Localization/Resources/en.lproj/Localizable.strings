@@ -49,6 +49,20 @@
 "dashboard.attendanceOverview" = "Attendance Summary";
 "dashboard.announcements" = "Notes & Announcements";
 "dashboard.maintenanceBanner" = "Scheduled KRÉTA maintenance (%d min).";
+"dashboard.minutesLeft" = "%d min left";
+"dashboard.startsInMinutes" = "In %d min";
+"dashboard.dueToday" = "Today";
+"dashboard.dueTomorrow" = "Tomorrow";
+"dashboard.inDays" = "In %d days";
+"dashboard.daysShort" = "%dd";
+"dashboard.quickGlance" = "At a Glance";
+"homework.progressFormat" = "%d of %d done";
+"announcements.filter.all" = "All";
+"grades.aboveClassAverage" = "Above class avg (+%.2f)";
+"grades.belowClassAverage" = "Below class avg (%.2f)";
+"grades.equalClassAverage" = "Matches class average";
+"more.schoolDayHub" = "Student Hub";
+"login.secureBadge" = "Official KRÉTA OIDC • Keychain Protected";
 
 /* Timetable */
 "timetable.title" = "Timetable";

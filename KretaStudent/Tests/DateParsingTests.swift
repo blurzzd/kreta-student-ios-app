@@ -22,5 +22,16 @@ final class DateParsingTests: XCTestCase {
         let monday = KretaDateParser.mondayOfWeek(containing: wednesday)
         XCTAssertEqual(KretaDateParser.apiDateString(from: monday), "2026-12-07")
         XCTAssertEqual(KretaDateParser.weekDays(startingFrom: monday, count: 5).count, 5)
+        XCTAssertFalse(KretaDateParser.weekRangeString(startingFrom: monday, locale: Locale(identifier: "en_US")).isEmpty)
+        XCTAssertFalse(KretaDateParser.editorialDateHeader(from: wednesday, locale: Locale(identifier: "hu_HU")).isEmpty)
+    }
+
+    func testCalendarDaysAndMinutesBetween() {
+        let base = KretaDateParser.parse("2026-12-07T08:00:00")!
+        let laterSameDay = KretaDateParser.parse("2026-12-07T08:45:00")!
+        let tomorrow = KretaDateParser.parse("2026-12-08T10:00:00")!
+        XCTAssertEqual(KretaDateParser.calendarDays(from: base, to: laterSameDay), 0)
+        XCTAssertEqual(KretaDateParser.calendarDays(from: base, to: tomorrow), 1)
+        XCTAssertEqual(KretaDateParser.minutesBetween(from: base, to: laterSameDay), 45)
     }
 }

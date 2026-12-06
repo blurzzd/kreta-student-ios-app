@@ -20,7 +20,6 @@ public enum KretaDateParser {
             return nil
         }
 
-        // First try standard ISO8601DateFormatter if timezone suffix is present
         if raw.hasSuffix("Z") || raw.contains("+") {
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -67,6 +66,25 @@ public enum KretaDateParser {
         return formatter.string(from: date)
     }
 
+    public static func editorialDateHeader(from date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.setLocalizedDateFormatFromTemplate("EEEEMMMd")
+        return formatter.string(from: date)
+    }
+
+    public static func weekRangeString(startingFrom monday: Date, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = budapestTimeZone
+        let friday = calendar.date(byAdding: .day, value: 4, to: monday) ?? monday
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return "\(formatter.string(from: monday)) – \(formatter.string(from: friday))"
+    }
+
     public static func weekdayShort(from date: Date, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
@@ -99,5 +117,18 @@ public enum KretaDateParser {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = budapestTimeZone
         return calendar.isDate(lhs, inSameDayAs: rhs)
+    }
+
+    /// Calendar days from `now` to `target` (0 = today, 1 = tomorrow, negative = past).
+    public static func calendarDays(from now: Date = Date(), to target: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = budapestTimeZone
+        let start = calendar.startOfDay(for: now)
+        let end = calendar.startOfDay(for: target)
+        return calendar.dateComponents([.day], from: start, to: end).day ?? 0
+    }
+
+    public static func minutesBetween(from start: Date, to end: Date) -> Int {
+        max(0, Int(ceil(end.timeIntervalSince(start) / 60.0)))
     }
 }

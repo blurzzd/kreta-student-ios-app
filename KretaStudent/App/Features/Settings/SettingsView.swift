@@ -7,67 +7,156 @@ public struct SettingsView: View {
     public init() {}
 
     public var body: some View {
-        Form {
-            Section {
-                Picker(l10n.t("settings.language"), selection: Binding(
-                    get: { l10n.language },
-                    set: { l10n.setLanguage($0) }
-                )) {
-                    ForEach(AppLanguage.allCases) { lang in
-                        Text(lang.nativeDisplayName).tag(lang)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                // Visual Language Selector Cards
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(l10n.t("settings.language"), eyebrow: l10n.t("settings.languageSection"))
+                    HStack(spacing: 10) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            let selected = l10n.language == lang
+                            Button {
+                                Haptics.impact(.light)
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                                    l10n.setLanguage(lang)
+                                }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(lang.nativeDisplayName)
+                                            .font(.subheadline.weight(.bold))
+                                            .foregroundStyle(.primary)
+                                        Text(lang.rawValue.uppercased())
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.4))
+                                }
+                                .surfaceCard(cornerRadius: 16, padding: 14, tint: selected ? .accentColor : nil)
+                            }
+                            .buttonStyle(SpringCardButtonStyle())
+                        }
+                    }
+                    Text(l10n.t("settings.languageFooter"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+
+                // Visual Appearance Selector Tiles
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(l10n.t("settings.appearance"), eyebrow: l10n.t("settings.appearanceSection"))
+                    HStack(spacing: 10) {
+                        appearanceCard(.system, icon: "circle.lefthalf.filled", title: l10n.t("settings.appearance.system"))
+                        appearanceCard(.light, icon: "sun.max.fill", title: l10n.t("settings.appearance.light"))
+                        appearanceCard(.dark, icon: "moon.stars.fill", title: l10n.t("settings.appearance.dark"))
                     }
                 }
-            } header: {
-                Text(l10n.t("settings.languageSection"))
-            } footer: {
-                Text(l10n.t("settings.languageFooter"))
-            }
 
-            Section(l10n.t("settings.appearanceSection")) {
-                Picker(l10n.t("settings.appearance"), selection: $appState.appearance) {
-                    Text(l10n.t("settings.appearance.system")).tag(AppearancePreference.system)
-                    Text(l10n.t("settings.appearance.light")).tag(AppearancePreference.light)
-                    Text(l10n.t("settings.appearance.dark")).tag(AppearancePreference.dark)
-                }
-            }
+                // Account Card
+                if let session = appState.session {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionHeader(l10n.t("settings.accountSection"))
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(session.instituteName)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(session.instituteCode)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                StatusPill(
+                                    session.isDemo ? l10n.t("common.demoBadge") : l10n.t("common.liveBadge"),
+                                    tint: session.isDemo ? .indigo : .green
+                                )
+                            }
 
-            if let session = appState.session {
-                Section(l10n.t("settings.accountSection")) {
-                    LabeledContent(l10n.t("profile.institution"), value: session.instituteName)
-                    LabeledContent(
-                        l10n.t("profile.connectionMode"),
-                        value: session.isDemo ? l10n.t("common.demoBadge") : l10n.t("common.liveBadge")
-                    )
-                    Button(role: .destructive) {
-                        appState.signOut()
-                    } label: {
-                        Text(l10n.t("settings.signOut"))
+                            Divider()
+
+                            Button(role: .destructive) {
+                                Haptics.impact(.medium)
+                                appState.signOut()
+                            } label: {
+                                HStack {
+                                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    Text(l10n.t("settings.signOut"))
+                                        .fontWeight(.semibold)
+                                }
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(SpringCardButtonStyle())
+                        }
+                        .surfaceCard(padding: 16)
                     }
                 }
-            }
 
-            Section(l10n.t("settings.aboutSection")) {
-                LabeledContent(l10n.t("settings.version"), value: appVersion)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(l10n.t("settings.privacyTitle"))
-                        .font(.subheadline.weight(.semibold))
-                    Text(l10n.t("settings.privacyBody"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                // About & Privacy Card
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(l10n.t("settings.aboutSection"))
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text(l10n.t("settings.version"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(appVersion)
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                        }
+                        Divider()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(l10n.t("settings.privacyTitle"), systemImage: "lock.shield.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Text(l10n.t("settings.privacyBody"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Divider()
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(l10n.t("settings.disclaimerTitle"), systemImage: "info.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Text(l10n.t("settings.disclaimerBody"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .surfaceCard(padding: 16)
                 }
-                .padding(.vertical, 4)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(l10n.t("settings.disclaimerTitle"))
-                        .font(.subheadline.weight(.semibold))
-                    Text(l10n.t("settings.disclaimerBody"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
             }
+            .padding(AppTheme.contentPadding)
         }
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(l10n.t("settings.title"))
+    }
+
+    private func appearanceCard(_ pref: AppearancePreference, icon: String, title: String) -> some View {
+        let selected = appState.appearance == pref
+        return Button {
+            Haptics.selection()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                appState.appearance = pref
+            }
+        } label: {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(selected ? .primary : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .surfaceCard(cornerRadius: 16, padding: 0, tint: selected ? .accentColor : nil)
+        }
+        .buttonStyle(SpringCardButtonStyle())
     }
 
     private var appVersion: String {

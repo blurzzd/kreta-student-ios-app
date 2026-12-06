@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "azonosito": 90001,
+      "uzenetAzonosito": 45001,
+      "uzenetKuldesDatum": "2026-12-04T15:10:00",
+      "uzenetFeladoNev": "Nagy Eszter",
+      "uzenetFeladoTitulus": "Tanár",
+      "uzenetTargy": "Osztálykirándulás szülői tájékoztató",
+      "hasCsatolmany": true,
+      "isElolvasva": false
+    }
+  ],
+  "sortBy": "kuldesDatum",
+  "sortOrder": "desc",
+  "pageSize": 20,
+  "pageNumber": 1,
+  "totalPages": 1,
+  "totalCount": 1
+}

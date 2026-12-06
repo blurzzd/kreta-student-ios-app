@@ -1,0 +1,58 @@
+# Raw traffic captures and sensitive debug artifacts (NEVER commit)
+flows
+*.mitm
+*.har
+*.pcap
+*.pcapng
+*.dump
+*.log
+captures/
+raw-captures/
+secrets/
+.env
+.env.*
+!.env.example
+
+# Signing certificates and provisioning profiles
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+ExportOptions.plist
+
+# Xcode & Swift
+.DS_Store
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+xcuserdata/
+project.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+api-tester/reports/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

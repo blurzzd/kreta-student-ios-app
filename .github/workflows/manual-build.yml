@@ -1,0 +1,102 @@
+name: Manual iOS Unsigned Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "Build configuration"
+        required: true
+        default: "Release"
+        type: choice
+        options:
+          - Release
+          - Debug
+      run_tests:
+        description: "Run XCTest suite before building"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  manual-unsigned-build:
+    name: Manual Unsigned iOS Build (${{ inputs.configuration }})
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: KretaStudent
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        working-directory: KretaStudent
+        run: xcodebuild -resolvePackageDependencies -project KretaStudent.xcodeproj -scheme KretaStudent
+
+      - name: Run iOS unit tests on Simulator
+        if: ${{ inputs.run_tests }}
+        working-directory: KretaStudent
+        run: |
+          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          for runtime in sorted(data.keys(), reverse=True):
+              for d in data[runtime]:
+                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
+                      print(d['udid'])
+                      sys.exit(0)
+          ")
+          xcodebuild test \
+            -project KretaStudent.xcodeproj \
+            -scheme KretaStudent \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Build unsigned iOS application
+        working-directory: KretaStudent
+        run: |
+          xcodebuild build \
+            -project KretaStudent.xcodeproj \
+            -scheme KretaStudent \
+            -configuration "${{ inputs.configuration }}" \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package unsigned .app and unsigned .ipa
+        working-directory: KretaStudent
+        run: |
+          mkdir -p dist/Payload
+          APP_PATH="build/DerivedData/Build/Products/${{ inputs.configuration }}-iphoneos/KretaStudent.app"
+          test -d "$APP_PATH"
+          cp -R "$APP_PATH" dist/KretaStudent.app
+          cp -R "$APP_PATH" dist/Payload/KretaStudent.app
+          (cd dist && zip -r -q KretaStudent-unsigned-${{ inputs.configuration }}.ipa Payload)
+          (cd dist && zip -r -q KretaStudent-unsigned-${{ inputs.configuration }}.app.zip KretaStudent.app)
+          rm -rf dist/Payload dist/KretaStudent.app
+          ls -lh dist/
+
+      - name: Upload unsigned build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: KretaStudent-unsigned-${{ inputs.configuration }}
+          path: |
+            KretaStudent/dist/KretaStudent-unsigned-${{ inputs.configuration }}.ipa
+            KretaStudent/dist/KretaStudent-unsigned-${{ inputs.configuration }}.app.zip
+          retention-days: 30

@@ -1,0 +1,170 @@
+/* Navigation & Tabs */
+"tab.dashboard" = "Áttekintés";
+"tab.timetable" = "Órarend";
+"tab.grades" = "Jegyek";
+"tab.homework" = "Feladatok";
+"tab.more" = "Továbbiak";
+
+/* Common Actions */
+"common.retry" = "Újrapróbálás";
+"common.cancel" = "Mégse";
+"common.done" = "Kész";
+"common.close" = "Bezárás";
+"common.refresh" = "Frissítés";
+"common.loading" = "Betöltés...";
+"common.seeAll" = "Összes";
+"common.demoBadge" = "DEMÓ MÓD";
+"common.liveBadge" = "ÉLŐ KAPCSOLAT";
+"common.periodFormat" = "%d. óra";
+"common.minutesShort" = "%d perc";
+"common.weightFormat" = "%d%% súly";
+
+/* Login & Onboarding */
+"login.title" = "KRÉTA Student";
+"login.subtitle" = "Modern, letisztult tanulói felület az iskolai mindennapokhoz.";
+"login.searchSchool" = "Iskola keresése";
+"login.searchPlaceholder" = "Írd be az iskola nevét (pl. Radnóti, Fazekas)...";
+"login.searching" = "Intézmények keresése...";
+"login.noSchoolsFound" = "Nem található intézmény a keresésre.";
+"login.selectedSchool" = "Kiválasztott iskola";
+"login.changeSchool" = "Csere";
+"login.signInOfficial" = "Bejelentkezés a KRÉTA fiókkal";
+"login.signInHint" = "A bejelentkezés közvetlenül a hivatalos idp.e-kreta.hu oldalon történik. Jelszót nem tárolunk.";
+"login.tryDemo" = "Kipróbálás bemutató adatokkal";
+"login.demoHint" = "Szintetikus mintaadatokkal azonnal felfedezheted az alkalmazás minden nézetét.";
+"login.webTitle" = "KRÉTA Bejelentkezés";
+"login.webHint" = "Jelentkezz be a hivatalos KRÉTA oldalon. Siker esetén az alkalmazás automatikusan folytatja.";
+
+/* Dashboard */
+"dashboard.greeting.morning" = "Jó reggelt";
+"dashboard.greeting.afternoon" = "Szép napot";
+"dashboard.greeting.evening" = "Jó estét";
+"dashboard.currentLesson" = "Jelenlegi óra";
+"dashboard.nextLesson" = "Következő óra";
+"dashboard.noMoreLessonsToday" = "Mára már nincs több órád";
+"dashboard.noLessonsToday" = "Ma nincs órád az órarendben.";
+"dashboard.todayLessons" = "Mai órák";
+"dashboard.upcomingWork" = "Közelgő feladatok és számonkérések";
+"dashboard.recentGrades" = "Legutóbbi jegyek";
+"dashboard.attendanceOverview" = "Mulasztások összesítése";
+"dashboard.announcements" = "Feljegyzések és hírek";
+"dashboard.maintenanceBanner" = "Tervezett KRÉTA karbantartás (%d perc).";
+
+/* Timetable */
+"timetable.title" = "Órarend";
+"timetable.mode.day" = "Napi";
+"timetable.mode.week" = "Heti";
+"timetable.today" = "Ma";
+"timetable.emptyDay" = "Erre a napra nincs óra rögzítve.";
+"timetable.emptyWeek" = "Erre a hétre nincs órarendi adat.";
+"timetable.status.cancelled" = "Elmarad";
+"timetable.status.substituted" = "Helyettesítés";
+"timetable.status.live" = "Folyamatban";
+"timetable.status.online" = "Online";
+"timetable.badge.homework" = "Házi";
+"timetable.badge.exam" = "Számonkérés";
+"timetable.detail.title" = "Óra adatai";
+"timetable.detail.subject" = "Tantárgy";
+"timetable.detail.teacher" = "Tanár";
+"timetable.detail.room" = "Tanterem";
+"timetable.detail.time" = "Időpont";
+"timetable.detail.topic" = "Óra témája";
+"timetable.detail.group" = "Csoport";
+"timetable.detail.noTopic" = "Nincs megadott óratéma.";
+
+/* Grades */
+"grades.title" = "Jegyek";
+"grades.overallAverage" = "Tanulmányi átlag";
+"grades.overallAverageNA" = "Nincs értékelhető átlag";
+"grades.subjectsCount" = "%d tantárgy";
+"grades.classAverageFormat" = "Osztályátlag: %.2f";
+"grades.trendTitle" = "Átlag alakulása";
+"grades.subjectsTitle" = "Tantárgyak";
+"grades.recentTitle" = "Legutóbbi értékelések";
+"grades.empty" = "Még nincsenek rögzített jegyek ebben a tanévben.";
+"grades.detail.yourAverage" = "Saját átlag";
+"grades.detail.classAverage" = "Osztályátlag";
+"grades.detail.evaluations" = "Értékelések";
+"grades.detail.noEvaluations" = "Ehhez a tantárgyhoz még nem érkezett részletes értékelés.";
+"grades.detail.teacher" = "Értékelő";
+"grades.detail.mode" = "Mód";
+"grades.detail.date" = "Dátum";
+"grades.detail.weight" = "Súly";
+
+/* Homework & Exams */
+"homework.title" = "Feladatok";
+"homework.segment.assignments" = "Házi feladatok";
+"homework.segment.exams" = "Számonkérések";
+"homework.empty" = "Nincs aktív házi feladat.";
+"homework.examsEmpty" = "Nincs közelgő bejelentett számonkérés.";
+"homework.deadline" = "Határidő";
+"homework.overdue" = "Lejárt";
+"homework.completed" = "Kész";
+"homework.localNote" = "A pipa állapota csak ezen az eszközön kerül mentésre.";
+"homework.examMode" = "Mód";
+
+/* Attendance */
+"attendance.title" = "Mulasztások";
+"attendance.excused" = "Igazolt";
+"attendance.unexcused" = "Igazolatlan";
+"attendance.delays" = "Késések";
+"attendance.filter.all" = "Összes";
+"attendance.filter.absences" = "Hiányzások";
+"attendance.filter.delays" = "Késések";
+"attendance.empty" = "Nincs rögzített mulasztás vagy késés.";
+"attendance.excuseType" = "Igazolás";
+
+/* Announcements & Messages */
+"announcements.title" = "Közlemények";
+"announcements.notes" = "Feljegyzések";
+"announcements.noticeboard" = "Faliújság";
+"announcements.inbox" = "Beérkezett üzenetek";
+"announcements.emptyNotes" = "Nincsenek tanári feljegyzések.";
+"announcements.emptyNoticeboard" = "Nincsenek faliújság bejegyzések.";
+"announcements.emptyInbox" = "Nincsenek megjeleníthető eÜgyintézés üzenetek.";
+"announcements.inboxLimitation" = "Az üzenetek teljes szövege és küldése a rögzített API-ban nem érhető el.";
+
+/* More / Profile / Settings */
+"more.title" = "Továbbiak";
+"more.attendance" = "Mulasztások és késések";
+"more.announcements" = "Feljegyzések és közlemények";
+"more.profile" = "Tanulói profil";
+"more.settings" = "Beállítások";
+
+"profile.title" = "Profil";
+"profile.student" = "Tanuló";
+"profile.institution" = "Intézmény";
+"profile.instituteCode" = "Intézmény kód";
+"profile.city" = "Város";
+"profile.email" = "E-mail";
+"profile.phone" = "Telefon";
+"profile.session" = "Munkamenet";
+"profile.sessionRemaining" = "Hátralévő idő: %d perc";
+"profile.connectionMode" = "Kapcsolat módja";
+"profile.apiCoverage" = "API integrációs állapot";
+"profile.apiCoverageDesc" = "A jelenlegi verzió a KRÉTA webes portál és az eÜgyintézés BFF igazolt, csak olvasható végpontjait használja.";
+
+"settings.title" = "Beállítások";
+"settings.languageSection" = "Nyelv";
+"settings.language" = "Alkalmazás nyelve";
+"settings.languageFooter" = "A nyelvváltás azonnal érvénybe lép újraindítás nélkül.";
+"settings.appearanceSection" = "Megjelenés";
+"settings.appearance" = "Téma";
+"settings.appearance.system" = "Rendszer";
+"settings.appearance.light" = "Világos";
+"settings.appearance.dark" = "Sötét";
+"settings.accountSection" = "Fiók";
+"settings.signOut" = "Kijelentkezés";
+"settings.aboutSection" = "Információ és adatvédelem";
+"settings.version" = "Verzió";
+"settings.privacyTitle" = "Adatvédelem";
+"settings.privacyBody" = "A munkamenet-adatokat kizárólag az iOS Kulcskarika (Keychain) tárolja helyben. Harmadik fél felé nem történik adattovábbítás, és naplófájlokba nem kerülnek hitelesítési adatok.";
+"settings.disclaimerTitle" = "Nem hivatalos kliens";
+"settings.disclaimerBody" = "Ez az alkalmazás független, nyílt forráskódú projekt, nem áll kapcsolatban a KRÉTA rendszer üzemeltetőivel.";
+
+/* Errors */
+"error.sessionExpired" = "A KRÉTA munkamenet lejárt. Kérjük, jelentkezz be újra.";
+"error.network" = "Hálózati hiba történt. Ellenőrizd az internetkapcsolatot.";
+"error.decoding" = "A szerver válasza nem volt feldolgozható.";
+"error.server" = "A KRÉTA szerver hibát jelzett (%@).";
+"error.unknown" = "Váratlan hiba történt.";

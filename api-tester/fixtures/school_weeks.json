@@ -1,0 +1,14 @@
+[
+  {
+    "Value": "2026-11-30",
+    "Text": "14. hét (2026.11.30. - 2026.12.06.)",
+    "GroupName": null,
+    "IsSelected": true
+  },
+  {
+    "Value": "2026-12-07",
+    "Text": "15. hét (2026.12.07. - 2026.12.13.)",
+    "GroupName": null,
+    "IsSelected": false
+  }
+]

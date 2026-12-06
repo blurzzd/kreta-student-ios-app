@@ -1,0 +1,9 @@
+[
+  {"type": "name", "value": "Kovács Anna", "valueType": null},
+  {"type": "email", "value": "anna.kovacs@student.example", "valueType": null},
+  {"type": "kreta:institute_code", "value": "minta-gimnazium", "valueType": null},
+  {"type": "kreta:user_type", "value": "Tanulo", "valueType": null},
+  {"type": "role", "value": "Ellenorzo", "valueType": null},
+  {"type": "bff:session_expires_in", "value": "2700", "valueType": null},
+  {"type": "bff:logout_url", "value": "/api/bff/logout", "valueType": null}
+]

@@ -1,0 +1,31 @@
+{
+  "OrganizationName": "Minta Általános Iskola és Gimnázium",
+  "HomePageUrl": "/Intezmeny/Faliujsag",
+  "UserMenu": {
+    "UserName": "Kovács Anna",
+    "MessageCount": "2",
+    "InboxUrl": null,
+    "EventUrl": null,
+    "AdminHomePageUrl": "",
+    "EventCount": "1",
+    "NemNaplozottTanorakCount": null,
+    "NemNaplozottTanorakUrl": null,
+    "ProfilImgSrc": "/Content/images/default-avatar.png",
+    "UserMenuItems": [
+      {
+        "Name": "Intézmény",
+        "Url": "/Intezmeny/InformaciokIntezmeny",
+        "CssClass": "fa-info-circle",
+        "ClientAction": ""
+      },
+      {
+        "Name": "Profilbeállítások",
+        "Url": "/Adminisztracio/Profil",
+        "CssClass": "fa-cog",
+        "ClientAction": ""
+      }
+    ],
+    "NeedPopupId": 0,
+    "NeedPopupAzonosito": ""
+  }
+}

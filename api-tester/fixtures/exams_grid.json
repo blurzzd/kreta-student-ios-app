@@ -1,0 +1,20 @@
+{
+  "Data": [
+    {
+      "ID": "50001",
+      "SzamonkeresDatuma": "2026-12-10T00:00:00",
+      "HetNapjaNev": "Csütörtök",
+      "HetNapjaId": 1411,
+      "Oraszam": 2,
+      "TanarNev": "Dr. Szabó Péter",
+      "TargyNev": "Matematika",
+      "OsztalyNev": "10.A",
+      "ErtekelesModNev": "Témazáró dolgozat",
+      "SzamonkeresMegnevezes": "Másodfokú egyenletek és egyenlőtlenségek",
+      "BejelentesDatuma": "2026-12-03T00:00:00"
+    }
+  ],
+  "Total": 1,
+  "AggregateResults": null,
+  "Errors": null
+}

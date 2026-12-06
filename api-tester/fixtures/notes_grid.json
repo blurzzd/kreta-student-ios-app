@@ -1,0 +1,23 @@
+{
+  "Data": [
+    {
+      "ID": 60001,
+      "Datum": "2026-11-20T15:30:00.257",
+      "Tipus": 1201,
+      "Tanar": "Dr. Szabó Péter",
+      "TanarElotagNelkul": "Szabó Péter",
+      "TanuloId": 999001,
+      "Tartalom": "Kiemelkedő szereplés a megyei matematika versenyen.",
+      "TartalomWeb": "<p>Kiemelkedő szereplés a megyei matematika versenyen.</p>",
+      "Megjegyzes": "Szaktanári dicséret",
+      "SzervezetTipusId": null,
+      "KeszitesDatuma": "2026-11-20T15:30:00.257",
+      "Cim": "Szaktanári dicséret – Matematika verseny",
+      "OsztalyCsoportId": null,
+      "Tipus_DNAME": "Szaktanári dicséret"
+    }
+  ],
+  "Total": 1,
+  "AggregateResults": null,
+  "Errors": null
+}

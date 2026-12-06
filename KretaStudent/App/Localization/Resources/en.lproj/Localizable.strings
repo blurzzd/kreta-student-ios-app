@@ -1,0 +1,170 @@
+/* Navigation & Tabs */
+"tab.dashboard" = "Overview";
+"tab.timetable" = "Timetable";
+"tab.grades" = "Grades";
+"tab.homework" = "Tasks";
+"tab.more" = "More";
+
+/* Common Actions */
+"common.retry" = "Try Again";
+"common.cancel" = "Cancel";
+"common.done" = "Done";
+"common.close" = "Close";
+"common.refresh" = "Refresh";
+"common.loading" = "Loading...";
+"common.seeAll" = "See All";
+"common.demoBadge" = "DEMO MODE";
+"common.liveBadge" = "LIVE SESSION";
+"common.periodFormat" = "Period %d";
+"common.minutesShort" = "%d min";
+"common.weightFormat" = "%d%% weight";
+
+/* Login & Onboarding */
+"login.title" = "KRÉTA Student";
+"login.subtitle" = "A calm, native iOS companion for your school day.";
+"login.searchSchool" = "Find your school";
+"login.searchPlaceholder" = "Search school name (e.g. Radnóti, Fazekas)...";
+"login.searching" = "Searching schools...";
+"login.noSchoolsFound" = "No schools matched your search.";
+"login.selectedSchool" = "Selected school";
+"login.changeSchool" = "Change";
+"login.signInOfficial" = "Sign in with KRÉTA";
+"login.signInHint" = "Sign-in happens directly on the official idp.e-kreta.hu portal. Your password is never stored.";
+"login.tryDemo" = "Explore with Demo Data";
+"login.demoHint" = "Preview every screen immediately using anonymized sample data.";
+"login.webTitle" = "KRÉTA Sign In";
+"login.webHint" = "Sign in on the official KRÉTA page. The app will continue automatically once authenticated.";
+
+/* Dashboard */
+"dashboard.greeting.morning" = "Good morning";
+"dashboard.greeting.afternoon" = "Good afternoon";
+"dashboard.greeting.evening" = "Good evening";
+"dashboard.currentLesson" = "Now in Class";
+"dashboard.nextLesson" = "Up Next";
+"dashboard.noMoreLessonsToday" = "You're done with classes for today";
+"dashboard.noLessonsToday" = "No classes scheduled today.";
+"dashboard.todayLessons" = "Today's Schedule";
+"dashboard.upcomingWork" = "Upcoming Homework & Exams";
+"dashboard.recentGrades" = "Recent Grades";
+"dashboard.attendanceOverview" = "Attendance Summary";
+"dashboard.announcements" = "Notes & Announcements";
+"dashboard.maintenanceBanner" = "Scheduled KRÉTA maintenance (%d min).";
+
+/* Timetable */
+"timetable.title" = "Timetable";
+"timetable.mode.day" = "Day";
+"timetable.mode.week" = "Week";
+"timetable.today" = "Today";
+"timetable.emptyDay" = "No lessons scheduled for this day.";
+"timetable.emptyWeek" = "No timetable entries for this week.";
+"timetable.status.cancelled" = "Cancelled";
+"timetable.status.substituted" = "Substituted";
+"timetable.status.live" = "In Progress";
+"timetable.status.online" = "Online";
+"timetable.badge.homework" = "Homework";
+"timetable.badge.exam" = "Exam";
+"timetable.detail.title" = "Lesson Details";
+"timetable.detail.subject" = "Subject";
+"timetable.detail.teacher" = "Teacher";
+"timetable.detail.room" = "Room";
+"timetable.detail.time" = "Time";
+"timetable.detail.topic" = "Topic";
+"timetable.detail.group" = "Group";
+"timetable.detail.noTopic" = "No lesson topic recorded.";
+
+/* Grades */
+"grades.title" = "Grades";
+"grades.overallAverage" = "Overall Average";
+"grades.overallAverageNA" = "No numeric average yet";
+"grades.subjectsCount" = "%d subjects";
+"grades.classAverageFormat" = "Class avg: %.2f";
+"grades.trendTitle" = "Average Trend";
+"grades.subjectsTitle" = "Subjects";
+"grades.recentTitle" = "Recent Evaluations";
+"grades.empty" = "No grades have been recorded for this school year yet.";
+"grades.detail.yourAverage" = "Your Average";
+"grades.detail.classAverage" = "Class Average";
+"grades.detail.evaluations" = "Evaluations";
+"grades.detail.noEvaluations" = "No detailed evaluations recorded for this subject yet.";
+"grades.detail.teacher" = "Teacher";
+"grades.detail.mode" = "Assessment";
+"grades.detail.date" = "Date";
+"grades.detail.weight" = "Weight";
+
+/* Homework & Exams */
+"homework.title" = "Tasks";
+"homework.segment.assignments" = "Homework";
+"homework.segment.exams" = "Exams";
+"homework.empty" = "No active homework assignments.";
+"homework.examsEmpty" = "No upcoming announced exams.";
+"homework.deadline" = "Due";
+"homework.overdue" = "Overdue";
+"homework.completed" = "Done";
+"homework.localNote" = "Completion checkmarks are stored locally on this device.";
+"homework.examMode" = "Type";
+
+/* Attendance */
+"attendance.title" = "Attendance";
+"attendance.excused" = "Excused";
+"attendance.unexcused" = "Unexcused";
+"attendance.delays" = "Late";
+"attendance.filter.all" = "All";
+"attendance.filter.absences" = "Absences";
+"attendance.filter.delays" = "Delays";
+"attendance.empty" = "No absences or delays recorded.";
+"attendance.excuseType" = "Excuse";
+
+/* Announcements & Messages */
+"announcements.title" = "Announcements";
+"announcements.notes" = "Teacher Notes";
+"announcements.noticeboard" = "Noticeboard";
+"announcements.inbox" = "Inbox Messages";
+"announcements.emptyNotes" = "No teacher remarks recorded.";
+"announcements.emptyNoticeboard" = "No school noticeboard posts.";
+"announcements.emptyInbox" = "No eÜgyintézés inbox messages available.";
+"announcements.inboxLimitation" = "Reading full message bodies and sending messages are not available in the verified API set.";
+
+/* More / Profile / Settings */
+"more.title" = "More";
+"more.attendance" = "Attendance & Delays";
+"more.announcements" = "Notes & Announcements";
+"more.profile" = "Student Profile";
+"more.settings" = "Settings";
+
+"profile.title" = "Profile";
+"profile.student" = "Student";
+"profile.institution" = "School";
+"profile.instituteCode" = "Institute Code";
+"profile.city" = "City";
+"profile.email" = "Email";
+"profile.phone" = "Phone";
+"profile.session" = "Session";
+"profile.sessionRemaining" = "Remaining: %d min";
+"profile.connectionMode" = "Connection Mode";
+"profile.apiCoverage" = "API Integration Status";
+"profile.apiCoverageDesc" = "This version integrates verified read-only endpoints of the KRÉTA Web Portal and eÜgyintézés BFF.";
+
+"settings.title" = "Settings";
+"settings.languageSection" = "Language";
+"settings.language" = "App Language";
+"settings.languageFooter" = "Language changes apply immediately across the app without restarting.";
+"settings.appearanceSection" = "Appearance";
+"settings.appearance" = "Theme";
+"settings.appearance.system" = "System";
+"settings.appearance.light" = "Light";
+"settings.appearance.dark" = "Dark";
+"settings.accountSection" = "Account";
+"settings.signOut" = "Sign Out";
+"settings.aboutSection" = "About & Privacy";
+"settings.version" = "Version";
+"settings.privacyTitle" = "Privacy";
+"settings.privacyBody" = "Session cookies are stored strictly locally in iOS Keychain. No data is shared with third parties, and credentials are never written to logs.";
+"settings.disclaimerTitle" = "Unofficial Client";
+"settings.disclaimerBody" = "This application is an independent open-source project and is not affiliated with the operators of KRÉTA.";
+
+/* Errors */
+"error.sessionExpired" = "Your KRÉTA session has expired. Please sign in again.";
+"error.network" = "A network error occurred. Please check your connection.";
+"error.decoding" = "The server response could not be parsed.";
+"error.server" = "KRÉTA reported an error (%@).";
+"error.unknown" = "An unexpected error occurred.";

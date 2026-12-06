@@ -1,0 +1,16 @@
+{
+  "Data": [
+    {
+      "TantargyId": 2001,
+      "EventId": 100001,
+      "TantargyNev": "Matematika",
+      "TanarNeve": "Dr. Szabó Péter",
+      "HaziFeladatSzoveg": "Tankönyv 114. oldal 3–6. feladatok megoldása füzetbe.",
+      "HaziFeladatTenylegesRogzitesDatuma": "2026-12-05T10:00:00",
+      "HaziFeladatHatarido": "2026-12-09T08:00:00"
+    }
+  ],
+  "Total": 1,
+  "AggregateResults": null,
+  "Errors": null
+}

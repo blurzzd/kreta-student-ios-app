@@ -1,0 +1,103 @@
+import Foundation
+
+/// Parses KRÉTA local ISO-8601 date strings (with 0, 2, or 3 fractional second digits)
+/// and formats dates/times using the active app locale and Europe/Budapest timezone.
+public enum KretaDateParser {
+    public static let budapestTimeZone = TimeZone(identifier: "Europe/Budapest") ?? .current
+
+    private static let isoFormats: [String] = [
+        "yyyy-MM-dd'T'HH:mm:ss.SSS",
+        "yyyy-MM-dd'T'HH:mm:ss.SS",
+        "yyyy-MM-dd'T'HH:mm:ss.S",
+        "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd",
+        "yyyy. MM. dd.",
+        "yyyy.MM.dd."
+    ]
+
+    public static func parse(_ raw: String?) -> Date? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+
+        // First try standard ISO8601DateFormatter if timezone suffix is present
+        if raw.hasSuffix("Z") || raw.contains("+") {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = iso.date(from: raw) { return date }
+            iso.formatOptions = [.withInternetDateTime]
+            if let date = iso.date(from: raw) { return date }
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = budapestTimeZone
+
+        for format in isoFormats {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: raw) {
+                return date
+            }
+        }
+        return nil
+    }
+
+    public static func apiDateString(from date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = budapestTimeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    public static func timeString(from date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    public static func shortDateString(from date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
+    public static func weekdayShort(from date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.dateFormat = "EEE"
+        return formatter.string(from: date)
+    }
+
+    public static func dayNumber(from date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = budapestTimeZone
+        return String(calendar.component(.day, from: date))
+    }
+
+    public static func mondayOfWeek(containing date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2 // Monday
+        calendar.timeZone = budapestTimeZone
+        let comps = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+        return calendar.date(from: comps) ?? date
+    }
+
+    public static func weekDays(startingFrom monday: Date, count: Int = 5) -> [Date] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = budapestTimeZone
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
+    }
+
+    public static func isSameDay(_ lhs: Date, _ rhs: Date) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = budapestTimeZone
+        return calendar.isDate(lhs, inSameDayAs: rhs)
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "azonosito": 1001,
+  "kretaIntezmenyAzonosito": "minta-gimnazium",
+  "omAzonosito": "200001/001",
+  "nev": "Minta Általános Iskola és Gimnázium",
+  "tankeruletNeve": "Minta Tankerületi Központ",
+  "intezmenyCim": "1051 Budapest, Minta utca 12.",
+  "penztarjelentesAzonositoElotag": "MG",
+  "isAltalanos": false,
+  "isKozepfoku": true,
+  "isSzeusz": false,
+  "ertesitesiEmailCim": "titkarsag@minta-iskola.example",
+  "IsUzenetKezelesElerheto": true,
+  "IsRFIDIntezmeny": false,
+  "tagozatLista": [],
+  "isPcFood": false,
+  "etkezesSzamlazoRendszerTipus": "N/A",
+  "isEtkezesJutalekElszamolas": false,
+  "isSzamlaKikuldesValaszthato": false,
+  "isEtkezesUgyintezoiEgyenlegatvezetesEngedelyezett": false
+}

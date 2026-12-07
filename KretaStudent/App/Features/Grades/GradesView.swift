@@ -91,7 +91,11 @@ public struct GradesView: View {
                                     let accent = AppTheme.subjectAccent(for: subject.subjectName)
 
                                     NavigationLink {
-                                        SubjectGradesDetailView(subject: subject, evaluations: evals)
+                                        SubjectGradesDetailView(
+                                            subject: subject,
+                                            evaluations: evals,
+                                            allSubjects: viewModel.subjects
+                                        )
                                     } label: {
                                         VStack(alignment: .leading, spacing: 10) {
                                             HStack(alignment: .center, spacing: 10) {
@@ -227,31 +231,86 @@ public struct SubjectGradesDetailView: View {
     @EnvironmentObject private var l10n: LocalizationManager
     public let subject: SubjectGradeSummary
     public let evaluations: [EvaluationItem]
+    public let allSubjects: [SubjectGradeSummary]
 
-    public init(subject: SubjectGradeSummary, evaluations: [EvaluationItem]) {
+    @State private var simulatedGrades: [SimulatedGrade] = []
+
+    public init(
+        subject: SubjectGradeSummary,
+        evaluations: [EvaluationItem],
+        allSubjects: [SubjectGradeSummary] = []
+    ) {
         self.subject = subject
         self.evaluations = evaluations
+        self.allSubjects = allSubjects
     }
 
     public var body: some View {
-        let computedAvg = subject.average ?? GradeCalculator.weightedAverage(for: evaluations)
-        let trend = GradeCalculator.cumulativeTrend(for: evaluations)
+        let realAverage = subject.average ?? GradeCalculator.weightedAverage(for: evaluations)
+        let exactRealAverage = GradeCalculator.weightedAverage(for: evaluations) ?? realAverage
+        let isSimulating = !simulatedGrades.isEmpty
+        let simulatedAverage = isSimulating
+            ? GradeCalculator.simulatedWeightedAverage(evaluations: evaluations, simulatedGrades: simulatedGrades)
+            : nil
+        let displayedAverage = simulatedAverage ?? realAverage
+        let subjectDelta: Double? = {
+            guard let sim = simulatedAverage, let real = exactRealAverage else { return nil }
+            return sim - real
+        }()
+
+        let realOverall = GradeCalculator.overallAverage(for: allSubjects)
+        let projectedOverall = isSimulating
+            ? GradeCalculator.projectedOverallAverage(
+                for: allSubjects,
+                replacingSubjectId: subject.subjectId,
+                withSimulatedAverage: simulatedAverage
+            )
+            : nil
+
+        let realTrend = GradeCalculator.cumulativeTrend(for: evaluations)
+        let projectedTrend = isSimulating
+            ? GradeCalculator.projectedTrendPoints(evaluations: evaluations, simulatedGrades: simulatedGrades)
+            : []
         let accent = AppTheme.subjectAccent(for: subject.subjectName)
 
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(l10n.t("grades.detail.yourAverage").uppercased())
-                            .font(.caption2.weight(.bold))
-                            .tracking(0.6)
-                            .foregroundStyle(.secondary)
-                        Text(computedAvg.map { String(format: "%.2f", $0) } ?? "—")
-                            .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(AppTheme.gradeColor(for: computedAvg))
+                        HStack(spacing: 6) {
+                            Text((isSimulating ? l10n.t("grades.simulator.projectedAverage") : l10n.t("grades.detail.yourAverage")).uppercased())
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.6)
+                                .foregroundStyle(.secondary)
+                            if isSimulating {
+                                StatusPill(l10n.t("grades.simulator.simulatedBadge"), tint: accent)
+                            }
+                        }
+
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(displayedAverage.map { String(format: "%.2f", $0) } ?? "—")
+                                .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(AppTheme.gradeColor(for: displayedAverage))
+                                .contentTransition(.numericText())
+
+                            if let delta = subjectDelta, abs(delta) >= 0.005 {
+                                Text(String(format: "%+.2f", delta))
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .foregroundStyle(delta > 0 ? .green : .red)
+                                    .background((delta > 0 ? Color.green : Color.red).opacity(0.13), in: Capsule())
+                            }
+                        }
+
+                        if isSimulating, let real = realAverage {
+                            Text(l10n.t("grades.simulator.realLabel", String(format: "%.2f", real)))
+                                .font(.caption2.weight(.medium).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .surfaceCard(cornerRadius: 16, padding: 15, tint: AppTheme.gradeColor(for: computedAvg))
+                    .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
+                    .surfaceCard(cornerRadius: 16, padding: 15, tint: AppTheme.gradeColor(for: displayedAverage))
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text(l10n.t("grades.detail.classAverage").uppercased())
@@ -262,37 +321,95 @@ public struct SubjectGradesDetailView: View {
                             .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.primary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
                     .surfaceCard(cornerRadius: 16, padding: 15)
                 }
 
-                if trend.count >= 2 {
-                    Chart(trend) { point in
-                        AreaMark(
-                            x: .value("Date", point.date),
-                            yStart: .value("Min", 1.0),
-                            yEnd: .value("Avg", point.value)
-                        )
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [accent.opacity(0.24), accent.opacity(0.01)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .interpolationMethod(.catmullRom)
+                // Overall GPA impact banner when simulating an academic-eligible subject
+                if isSimulating,
+                   !subject.excludedFromAcademicAverage,
+                   let realGPA = realOverall,
+                   let projGPA = projectedOverall {
+                    let gpaDiff = projGPA - realGPA
+                    HStack(spacing: 10) {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(accent)
+                        Text(l10n.t("grades.simulator.overallImpact"))
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(String(format: "%.2f", realGPA)) → \(String(format: "%.2f", projGPA))")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                        if abs(gpaDiff) >= 0.005 {
+                            StatusPill(String(format: "%+.2f", gpaDiff), tint: gpaDiff > 0 ? .green : .red)
+                        }
+                    }
+                    .surfaceCard(cornerRadius: 14, padding: 12, tint: accent)
+                }
 
-                        LineMark(x: .value("Date", point.date), y: .value("Avg", point.value))
+                // Interactive What-If Average Calculator (1-5 grade, 1-999% weight)
+                GradeWhatIfCalculatorCard(
+                    subjectAccent: accent,
+                    baselineAverage: realAverage,
+                    evaluations: evaluations,
+                    simulatedGrades: $simulatedGrades
+                )
+
+                if realTrend.count >= 2 || projectedTrend.count >= 2 {
+                    Chart {
+                        ForEach(realTrend) { point in
+                            AreaMark(
+                                x: .value("Date", point.date),
+                                yStart: .value("Min", 1.0),
+                                yEnd: .value("Avg", point.value)
+                            )
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.24), accent.opacity(0.01)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .interpolationMethod(.catmullRom)
+
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value("Avg", point.value),
+                                series: .value("Series", "Real")
+                            )
                             .foregroundStyle(accent)
                             .lineStyle(StrokeStyle(lineWidth: 2.6, lineCap: .round))
                             .interpolationMethod(.catmullRom)
 
-                        PointMark(x: .value("Date", point.date), y: .value("Avg", point.value))
+                            PointMark(
+                                x: .value("Date", point.date),
+                                y: .value("Avg", point.value)
+                            )
                             .foregroundStyle(accent)
                             .symbolSize(34)
+                        }
+
+                        ForEach(projectedTrend) { point in
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value("Avg", point.value),
+                                series: .value("Series", "Projected")
+                            )
+                            .foregroundStyle(.orange)
+                            .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+
+                            if point.id < 0 {
+                                PointMark(
+                                    x: .value("Date", point.date),
+                                    y: .value("Avg", point.value)
+                                )
+                                .foregroundStyle(.orange)
+                                .symbolSize(44)
+                            }
+                        }
                     }
                     .chartYScale(domain: 1.0...5.0)
-                    .frame(height: 150)
+                    .frame(height: 155)
                     .surfaceCard(padding: 16)
                 }
 

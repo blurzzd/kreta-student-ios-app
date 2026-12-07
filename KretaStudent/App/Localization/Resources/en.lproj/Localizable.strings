@@ -104,6 +104,20 @@
 "grades.detail.mode" = "Assessment";
 "grades.detail.date" = "Date";
 "grades.detail.weight" = "Weight";
+"grades.simulator.eyebrow" = "What-If Calculator";
+"grades.simulator.title" = "Average Calculator";
+"grades.simulator.gradeLabel" = "Hypothetical Grade (1–5)";
+"grades.simulator.weightLabel" = "Weight (1–999%)";
+"grades.simulator.preview" = "Preview";
+"grades.simulator.add" = "Add";
+"grades.simulator.reset" = "Reset";
+"grades.simulator.simulatedBadge" = "Simulated";
+"grades.simulator.projectedAverage" = "Projected Average";
+"grades.simulator.addedGrades" = "Simulated Grades (%d)";
+"grades.simulator.overallImpact" = "Overall GPA";
+"grades.simulator.disclaimer" = "Local simulation only — your KRÉTA records stay untouched.";
+"grades.simulator.noChange" = "No change";
+"grades.simulator.realLabel" = "Actual: %@";
 
 /* Homework & Exams */
 "homework.title" = "Tasks";

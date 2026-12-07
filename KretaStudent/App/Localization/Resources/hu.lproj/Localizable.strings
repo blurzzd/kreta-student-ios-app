@@ -104,6 +104,20 @@
 "grades.detail.mode" = "Mód";
 "grades.detail.date" = "Dátum";
 "grades.detail.weight" = "Súly";
+"grades.simulator.eyebrow" = "Szimulátor";
+"grades.simulator.title" = "Átlag kalkulátor";
+"grades.simulator.gradeLabel" = "Képzelt jegy (1–5)";
+"grades.simulator.weightLabel" = "Súlyozás (1–999%)";
+"grades.simulator.preview" = "Előnézet";
+"grades.simulator.add" = "Hozzáadás";
+"grades.simulator.reset" = "Visszaállítás";
+"grades.simulator.simulatedBadge" = "Szimulált";
+"grades.simulator.projectedAverage" = "Szimulált átlag";
+"grades.simulator.addedGrades" = "Hozzáadott képzelt jegyek (%d)";
+"grades.simulator.overallImpact" = "Tanulmányi átlag";
+"grades.simulator.disclaimer" = "Csak számítási előnézet — a KRÉTA adataidat nem módosítja.";
+"grades.simulator.noChange" = "Nincs változás";
+"grades.simulator.realLabel" = "Valós: %@";
 
 /* Homework & Exams */
 "homework.title" = "Feladatok";

@@ -72,6 +72,19 @@ private struct RootContainerView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: appState.isAuthenticated)
+        .sheet(isPresented: $appState.showReauthSheet) {
+            if let institute = appState.currentInstituteItem {
+                WebOIDCLoginView(institute: institute) { portalCookies, bffCookies in
+                    Task {
+                        await appState.activateLiveSession(
+                            institute: institute,
+                            portalCookies: portalCookies,
+                            bffCookies: bffCookies
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -148,7 +161,10 @@ private struct MoreHubView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(l10n.t("more.title"))
-            .task {
+            .task(id: appState.refreshGeneration) {
+                if let cached = await appState.dataProvider.cachedProfile() {
+                    studentName = cached.displayName
+                }
                 if let profile = try? await appState.dataProvider.loadProfile() {
                     studentName = profile.displayName
                 }

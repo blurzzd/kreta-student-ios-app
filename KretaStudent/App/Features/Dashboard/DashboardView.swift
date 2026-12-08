@@ -19,6 +19,8 @@ public struct DashboardView: View {
                 VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                     editorialHeader
 
+                    CacheSyncBannerView()
+
                     if viewModel.maintenance.isMaintenance {
                         HStack(spacing: 10) {
                             Image(systemName: "wrench.and.screwdriver.fill")
@@ -32,10 +34,10 @@ public struct DashboardView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.orange.opacity(0.24), lineWidth: 1))
                     }
 
-                    if let error = viewModel.error {
+                    if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
                         ErrorBannerView(message: error.localizedMessage(using: l10n)) {
                             if error == .sessionExpired {
-                                appState.handleSessionExpired()
+                                appState.presentReauthentication()
                             } else {
                                 Task { await viewModel.load(using: appState.dataProvider) }
                             }
@@ -154,12 +156,19 @@ public struct DashboardView: View {
                 }
             }
             .refreshable {
-                await viewModel.load(using: appState.dataProvider)
+                if appState.reauthRequired {
+                    appState.presentReauthentication()
+                } else {
+                    await viewModel.load(using: appState.dataProvider)
+                }
             }
             .task {
                 if viewModel.profile == nil {
                     await viewModel.load(using: appState.dataProvider)
                 }
+            }
+            .onChange(of: appState.refreshGeneration) { _, _ in
+                Task { await viewModel.load(using: appState.dataProvider) }
             }
             .sheet(item: $selectedLesson) { lesson in
                 LessonDetailSheet(lesson: lesson)

@@ -22,15 +22,29 @@ public final class HomeworkViewModel: ObservableObject {
         error = nil
         defer { isLoading = false }
 
+        var hadCached = false
+        if let cachedHW = await provider.cachedHomework() {
+            self.homework = cachedHW.sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
+            hadCached = true
+        }
+        if let cachedExams = await provider.cachedAnnouncedExams() {
+            self.exams = cachedExams.sorted { ($0.examDate ?? .distantFuture) < ($1.examDate ?? .distantFuture) }
+            hadCached = true
+        }
+
         do {
             async let hwTask = provider.loadHomework()
             async let examTask = provider.loadAnnouncedExams()
             self.homework = (try await hwTask).sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
             self.exams = (try await examTask).sorted { ($0.examDate ?? .distantFuture) < ($1.examDate ?? .distantFuture) }
         } catch let kErr as KretaError {
-            if kErr != .cancelled { self.error = kErr }
+            if kErr != .cancelled && !hadCached {
+                self.error = kErr
+            }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if !hadCached {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
     }
 }

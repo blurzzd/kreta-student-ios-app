@@ -11,9 +11,15 @@ public struct AttendanceView: View {
     public var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
-                if let error = viewModel.error {
+                CacheSyncBannerView()
+
+                if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
                     ErrorBannerView(message: error.localizedMessage(using: l10n)) {
-                        Task { await viewModel.load(using: appState.dataProvider) }
+                        if error == .sessionExpired {
+                            appState.presentReauthentication()
+                        } else {
+                            Task { await viewModel.load(using: appState.dataProvider) }
+                        }
                     }
                 }
 
@@ -138,6 +144,9 @@ public struct AttendanceView: View {
             if viewModel.items.isEmpty {
                 await viewModel.load(using: appState.dataProvider)
             }
+        }
+        .onChange(of: appState.refreshGeneration) { _, _ in
+            Task { await viewModel.load(using: appState.dataProvider) }
         }
     }
 

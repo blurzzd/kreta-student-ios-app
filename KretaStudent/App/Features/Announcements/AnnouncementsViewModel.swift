@@ -16,18 +16,36 @@ public final class AnnouncementsViewModel: ObservableObject {
         error = nil
         defer { isLoading = false }
 
+        var hadCached = false
+        if let cachedNotes = await provider.cachedTeacherNotes() {
+            self.notes = cachedNotes
+            hadCached = true
+        }
+        if let cachedNB = await provider.cachedNoticeboard() {
+            self.noticeboard = cachedNB
+            hadCached = true
+        }
+        if let cachedInbox = await provider.cachedInboxMessages() {
+            self.inbox = cachedInbox
+            hadCached = true
+        }
+
         do {
             async let notesTask = provider.loadTeacherNotes()
             async let nbTask = provider.loadNoticeboard()
             async let inboxTask = provider.loadInboxMessages()
 
             self.notes = try await notesTask
-            self.noticeboard = (try? await nbTask) ?? []
-            self.inbox = (try? await inboxTask) ?? []
+            self.noticeboard = (try? await nbTask) ?? self.noticeboard
+            self.inbox = (try? await inboxTask) ?? self.inbox
         } catch let kErr as KretaError {
-            if kErr != .cancelled { self.error = kErr }
+            if kErr != .cancelled && !hadCached {
+                self.error = kErr
+            }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if !hadCached {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
     }
 }

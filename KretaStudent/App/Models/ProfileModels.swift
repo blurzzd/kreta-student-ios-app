@@ -94,7 +94,7 @@ public struct InstitutionLocation: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-public struct StudentProfile: Equatable, Sendable {
+public struct StudentProfile: Codable, Equatable, Sendable {
     public let displayName: String
     public let institutionName: String
     public let instituteCode: String
@@ -125,6 +125,21 @@ public struct StudentProfile: Equatable, Sendable {
         self.unreadMessageCount = unreadMessageCount
         self.sessionRemainingSeconds = sessionRemainingSeconds
         self.isDemoMode = isDemoMode
+    }
+
+    /// Strips the ephemeral live session countdown when serving a cached snapshot across app restarts.
+    public func withoutLiveSessionTimer() -> StudentProfile {
+        StudentProfile(
+            displayName: displayName,
+            institutionName: institutionName,
+            instituteCode: instituteCode,
+            city: city,
+            email: email,
+            phone: phone,
+            unreadMessageCount: unreadMessageCount,
+            sessionRemainingSeconds: nil,
+            isDemoMode: isDemoMode
+        )
     }
 }
 

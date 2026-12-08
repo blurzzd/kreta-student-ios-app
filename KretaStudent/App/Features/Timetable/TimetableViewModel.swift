@@ -16,6 +16,8 @@ public final class TimetableViewModel: ObservableObject {
     @Published public private(set) var isLoading: Bool = false
     @Published public private(set) var error: KretaError?
 
+    private var displayedWeekKey: String?
+
     public init() {}
 
     public var weekDays: [Date] {
@@ -35,12 +37,27 @@ public final class TimetableViewModel: ObservableObject {
         defer { isLoading = false }
 
         let end = Calendar(identifier: .gregorian).date(byAdding: .day, value: 5, to: selectedWeekStart) ?? selectedWeekStart
+        let targetKey = KretaCacheKey.timetable(start: selectedWeekStart, end: end)
+
+        if let cached = await provider.cachedTimetable(start: selectedWeekStart, end: end) {
+            self.lessons = cached
+            self.displayedWeekKey = targetKey
+        } else if displayedWeekKey != targetKey {
+            self.lessons = []
+            self.displayedWeekKey = targetKey
+        }
+
         do {
             self.lessons = try await provider.loadTimetable(start: selectedWeekStart, end: end)
+            self.displayedWeekKey = targetKey
         } catch let kErr as KretaError {
-            if kErr != .cancelled { self.error = kErr }
+            if kErr != .cancelled && self.lessons.isEmpty {
+                self.error = kErr
+            }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if self.lessons.isEmpty {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
     }
 

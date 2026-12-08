@@ -102,10 +102,12 @@ private actor ControllableRemoteProvider: KretaDataProvider {
 
     func loadTimetable(start: Date, end: Date) async throws -> [TimetableLesson] {
         try checkMode()
-        let dateStr = KretaDateParser.apiDateString(from: start)
-        return [
-            TimetableLesson(
-                id: 101,
+        let monday = KretaDateParser.mondayOfWeek(containing: start)
+        let days = KretaDateParser.weekDays(startingFrom: monday, count: 5)
+        return days.enumerated().map { index, day in
+            let dateStr = KretaDateParser.apiDateString(from: day)
+            return TimetableLesson(
+                id: 101 + index,
                 datumRaw: "\(dateStr)T00:00:00",
                 startRaw: "\(dateStr)T08:00:00",
                 endRaw: "\(dateStr)T08:45:00",
@@ -115,7 +117,7 @@ private actor ControllableRemoteProvider: KretaDataProvider {
                 topic: "Egyenletek",
                 title: "Matematika-10.A\nDr. Szabó Péter\n(204)"
             )
-        ]
+        }
     }
 
     func loadSubjectSummaries() async throws -> [SubjectGradeSummary] {
@@ -255,6 +257,7 @@ final class PersistentCacheTests: XCTestCase {
 
         let school = InstituteItem(code: "minta-gimn", displayName: "Minta Gimnázium")
         let cookieV1 = [StoredCookie(name: "kreta.application", value: "cookie-v1", domain: "minta-gimn.e-kreta.hu")]
+        let fixedWednesday = KretaDateParser.parse("2026-12-09T09:00:00")!
 
         // 1. First Login: populates persistent disk cache for all student tabs
         let initialAppState = AppState(
@@ -264,7 +267,7 @@ final class PersistentCacheTests: XCTestCase {
             defaults: defaults,
             liveProviderFactory: { _, _ in remote }
         )
-        await initialAppState.activateLiveSession(institute: school, portalCookies: cookieV1)
+        await initialAppState.activateLiveSession(institute: school, portalCookies: cookieV1, now: fixedWednesday)
 
         XCTAssertTrue(initialAppState.isAuthenticated)
         XCTAssertFalse(initialAppState.reauthRequired)
@@ -287,7 +290,7 @@ final class PersistentCacheTests: XCTestCase {
         XCTAssertTrue(reopenedAppState.isAuthenticated)
 
         let dashboardVM = DashboardViewModel()
-        await dashboardVM.load(using: reopenedAppState.dataProvider)
+        await dashboardVM.load(using: reopenedAppState.dataProvider, now: fixedWednesday)
         XCTAssertNil(dashboardVM.error)
         XCTAssertEqual(dashboardVM.profile?.displayName, "Kovács Anna")
         XCTAssertNil(dashboardVM.profile?.sessionRemainingSeconds, "Cached fallback must strip stale live session timer")
@@ -315,7 +318,7 @@ final class PersistentCacheTests: XCTestCase {
 
         let genBeforeRelogin = reopenedAppState.refreshGeneration
         let cookieV2 = [StoredCookie(name: "kreta.application", value: "cookie-v2", domain: "minta-gimn.e-kreta.hu")]
-        await reopenedAppState.activateLiveSession(institute: school, portalCookies: cookieV2)
+        await reopenedAppState.activateLiveSession(institute: school, portalCookies: cookieV2, now: fixedWednesday)
 
         XCTAssertFalse(reopenedAppState.reauthRequired)
         XCTAssertGreaterThan(reopenedAppState.refreshGeneration, genBeforeRelogin)

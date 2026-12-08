@@ -100,7 +100,8 @@ public final class AppState: ObservableObject {
     public func activateLiveSession(
         institute: InstituteItem,
         portalCookies: [StoredCookie],
-        bffCookies: [StoredCookie] = []
+        bffCookies: [StoredCookie] = [],
+        now: Date = Date()
     ) async {
         let previousLiveInstitute = (session?.isDemo == false) ? session?.instituteCode : nil
         if previousLiveInstitute != institute.code {
@@ -126,7 +127,7 @@ public final class AppState: ObservableObject {
         showReauthSheet = false
         persist(session: newSession)
 
-        await refreshAllCaches()
+        await refreshAllCaches(now: now)
     }
 
     /// Forces a live sync of every core student dataset into `PersistentDataCache`

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Bootstrap parameters parsed from `GET /TanuloErtekeles/Osztalyzatok`.
-public struct GradesBootstrapParams: Equatable, Sendable {
+public struct GradesBootstrapParams: Codable, Equatable, Sendable {
     public let tanuloId: String
     public let oktatasiNevelesiFeladatId: String
     public let tanuloCsoportId: Int

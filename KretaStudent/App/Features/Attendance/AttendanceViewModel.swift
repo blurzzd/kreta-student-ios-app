@@ -34,12 +34,22 @@ public final class AttendanceViewModel: ObservableObject {
         error = nil
         defer { isLoading = false }
 
+        var hadCached = false
+        if let cached = await provider.cachedAbsences() {
+            self.items = cached
+            hadCached = true
+        }
+
         do {
             self.items = try await provider.loadAbsences()
         } catch let kErr as KretaError {
-            if kErr != .cancelled { self.error = kErr }
+            if kErr != .cancelled && !hadCached {
+                self.error = kErr
+            }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if !hadCached {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
     }
 }

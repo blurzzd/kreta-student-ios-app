@@ -1,6 +1,6 @@
 import Foundation
 
-/// Abstraction separating ViewModels from live network vs synthetic demo data.
+/// Abstraction separating ViewModels from live network, disk-cached live sessions, and synthetic demo data.
 public protocol KretaDataProvider: Sendable {
     func loadProfile() async throws -> StudentProfile
     func loadMaintenanceWarning() async -> MaintenanceWarning
@@ -14,6 +14,276 @@ public protocol KretaDataProvider: Sendable {
     func loadTeacherNotes() async throws -> [TeacherNote]
     func loadNoticeboard() async throws -> [NoticeboardEntry]
     func loadInboxMessages() async throws -> [InboxMessage]
+
+    // Instant disk-cache hydration hooks (nil when uncached or in Demo Mode)
+    func cachedProfile() async -> StudentProfile?
+    func cachedSchoolWeeks() async -> [SchoolWeek]?
+    func cachedTimetable(start: Date, end: Date) async -> [TimetableLesson]?
+    func cachedSubjectSummaries() async -> [SubjectGradeSummary]?
+    func cachedSubjectEvaluations(subjectId: Int, subjectName: String) async -> [EvaluationItem]?
+    func cachedHomework() async -> [HomeworkItem]?
+    func cachedAnnouncedExams() async -> [AnnouncedExam]?
+    func cachedAbsences() async -> [AbsenceItem]?
+    func cachedTeacherNotes() async -> [TeacherNote]?
+    func cachedNoticeboard() async -> [NoticeboardEntry]?
+    func cachedInboxMessages() async -> [InboxMessage]?
+}
+
+public extension KretaDataProvider {
+    func cachedProfile() async -> StudentProfile? { nil }
+    func cachedSchoolWeeks() async -> [SchoolWeek]? { nil }
+    func cachedTimetable(start: Date, end: Date) async -> [TimetableLesson]? { nil }
+    func cachedSubjectSummaries() async -> [SubjectGradeSummary]? { nil }
+    func cachedSubjectEvaluations(subjectId: Int, subjectName: String) async -> [EvaluationItem]? { nil }
+    func cachedHomework() async -> [HomeworkItem]? { nil }
+    func cachedAnnouncedExams() async -> [AnnouncedExam]? { nil }
+    func cachedAbsences() async -> [AbsenceItem]? { nil }
+    func cachedTeacherNotes() async -> [TeacherNote]? { nil }
+    func cachedNoticeboard() async -> [NoticeboardEntry]? { nil }
+    func cachedInboxMessages() async -> [InboxMessage]? { nil }
+}
+
+/// Deterministic cache keys shared across live sync, cache hydration, and post-login warm-up.
+public enum KretaCacheKey {
+    public static let profile = "profile"
+    public static let schoolWeeks = "school_weeks"
+    public static let subjectSummaries = "subject_summaries"
+    public static let homework = "homework"
+    public static let announcedExams = "announced_exams"
+    public static let absences = "absences"
+    public static let teacherNotes = "teacher_notes"
+    public static let noticeboard = "noticeboard"
+    public static let inboxMessages = "inbox_messages"
+
+    public static func timetable(start: Date, end: Date) -> String {
+        let monday = KretaDateParser.mondayOfWeek(containing: start)
+        let canonicalEnd = Calendar(identifier: .gregorian).date(byAdding: .day, value: 5, to: monday) ?? end
+        return "timetable_\(KretaDateParser.apiDateString(from: monday))_\(KretaDateParser.apiDateString(from: canonicalEnd))"
+    }
+
+    public static func subjectEvaluations(subjectId: Int) -> String {
+        "subject_evaluations_\(subjectId)"
+    }
+}
+
+// MARK: - Persistent Disk-Caching Decorator
+/// Wraps a live `KretaDataProvider` with persistent disk caching:
+/// - Writes every successful live response to `PersistentDataCache`.
+/// - Provides instant cached snapshots on cold launch via `cached*()`.
+/// - Falls back to disk cache gracefully when offline or when KRÉTA's session cookie has expired,
+///   signaling `AppState` to offer a non-disruptive re-login that refreshes the cache.
+public actor CachingKretaDataProvider: KretaDataProvider {
+    private let upstream: any KretaDataProvider
+    private let cache: PersistentDataCache
+    private let instituteCode: String
+    private let onLiveSyncSuccess: (@Sendable (Date) async -> Void)?
+    private let onSessionExpired: (@Sendable (Bool) async -> Void)?
+    private let onOfflineFallback: (@Sendable () async -> Void)?
+
+    private var isSessionKnownExpired: Bool = false
+
+    public init(
+        upstream: any KretaDataProvider,
+        cache: PersistentDataCache,
+        instituteCode: String,
+        onLiveSyncSuccess: (@Sendable (Date) async -> Void)? = nil,
+        onSessionExpired: (@Sendable (Bool) async -> Void)? = nil,
+        onOfflineFallback: (@Sendable () async -> Void)? = nil
+    ) {
+        self.upstream = upstream
+        self.cache = cache
+        self.instituteCode = instituteCode
+        self.onLiveSyncSuccess = onLiveSyncSuccess
+        self.onSessionExpired = onSessionExpired
+        self.onOfflineFallback = onOfflineFallback
+    }
+
+    public func resetSessionExpirationProbe() {
+        isSessionKnownExpired = false
+    }
+
+    // MARK: - Instant Cache Hydration
+
+    public func cachedProfile() async -> StudentProfile? {
+        await cache.load(StudentProfile.self, forKey: KretaCacheKey.profile, instituteCode: instituteCode)?
+            .withoutLiveSessionTimer()
+    }
+
+    public func cachedSchoolWeeks() async -> [SchoolWeek]? {
+        await cache.load([SchoolWeek].self, forKey: KretaCacheKey.schoolWeeks, instituteCode: instituteCode)
+    }
+
+    public func cachedTimetable(start: Date, end: Date) async -> [TimetableLesson]? {
+        await cache.load([TimetableLesson].self, forKey: KretaCacheKey.timetable(start: start, end: end), instituteCode: instituteCode)
+    }
+
+    public func cachedSubjectSummaries() async -> [SubjectGradeSummary]? {
+        await cache.load([SubjectGradeSummary].self, forKey: KretaCacheKey.subjectSummaries, instituteCode: instituteCode)
+    }
+
+    public func cachedSubjectEvaluations(subjectId: Int, subjectName: String) async -> [EvaluationItem]? {
+        await cache.load([EvaluationItem].self, forKey: KretaCacheKey.subjectEvaluations(subjectId: subjectId), instituteCode: instituteCode)
+    }
+
+    public func cachedHomework() async -> [HomeworkItem]? {
+        await cache.load([HomeworkItem].self, forKey: KretaCacheKey.homework, instituteCode: instituteCode)
+    }
+
+    public func cachedAnnouncedExams() async -> [AnnouncedExam]? {
+        await cache.load([AnnouncedExam].self, forKey: KretaCacheKey.announcedExams, instituteCode: instituteCode)
+    }
+
+    public func cachedAbsences() async -> [AbsenceItem]? {
+        await cache.load([AbsenceItem].self, forKey: KretaCacheKey.absences, instituteCode: instituteCode)
+    }
+
+    public func cachedTeacherNotes() async -> [TeacherNote]? {
+        await cache.load([TeacherNote].self, forKey: KretaCacheKey.teacherNotes, instituteCode: instituteCode)
+    }
+
+    public func cachedNoticeboard() async -> [NoticeboardEntry]? {
+        await cache.load([NoticeboardEntry].self, forKey: KretaCacheKey.noticeboard, instituteCode: instituteCode)
+    }
+
+    public func cachedInboxMessages() async -> [InboxMessage]? {
+        await cache.load([InboxMessage].self, forKey: KretaCacheKey.inboxMessages, instituteCode: instituteCode)
+    }
+
+    // MARK: - Revalidating Loads with Persistent Cache Fallback
+
+    public func loadProfile() async throws -> StudentProfile {
+        try await fetchAndCache(
+            key: KretaCacheKey.profile,
+            transformFallback: { $0.withoutLiveSessionTimer() },
+            fetch: { [upstream] in try await upstream.loadProfile() }
+        )
+    }
+
+    public func loadMaintenanceWarning() async -> MaintenanceWarning {
+        guard !isSessionKnownExpired else { return MaintenanceWarning() }
+        return await upstream.loadMaintenanceWarning()
+    }
+
+    public func loadSchoolWeeks() async throws -> [SchoolWeek] {
+        try await fetchAndCache(
+            key: KretaCacheKey.schoolWeeks,
+            fetch: { [upstream] in try await upstream.loadSchoolWeeks() }
+        )
+    }
+
+    public func loadTimetable(start: Date, end: Date) async throws -> [TimetableLesson] {
+        try await fetchAndCache(
+            key: KretaCacheKey.timetable(start: start, end: end),
+            fetch: { [upstream] in try await upstream.loadTimetable(start: start, end: end) }
+        )
+    }
+
+    public func loadSubjectSummaries() async throws -> [SubjectGradeSummary] {
+        try await fetchAndCache(
+            key: KretaCacheKey.subjectSummaries,
+            fetch: { [upstream] in try await upstream.loadSubjectSummaries() }
+        )
+    }
+
+    public func loadSubjectEvaluations(subjectId: Int, subjectName: String) async throws -> [EvaluationItem] {
+        try await fetchAndCache(
+            key: KretaCacheKey.subjectEvaluations(subjectId: subjectId),
+            fetch: { [upstream] in try await upstream.loadSubjectEvaluations(subjectId: subjectId, subjectName: subjectName) }
+        )
+    }
+
+    public func loadHomework() async throws -> [HomeworkItem] {
+        try await fetchAndCache(
+            key: KretaCacheKey.homework,
+            fetch: { [upstream] in try await upstream.loadHomework() }
+        )
+    }
+
+    public func loadAnnouncedExams() async throws -> [AnnouncedExam] {
+        try await fetchAndCache(
+            key: KretaCacheKey.announcedExams,
+            fetch: { [upstream] in try await upstream.loadAnnouncedExams() }
+        )
+    }
+
+    public func loadAbsences() async throws -> [AbsenceItem] {
+        try await fetchAndCache(
+            key: KretaCacheKey.absences,
+            fetch: { [upstream] in try await upstream.loadAbsences() }
+        )
+    }
+
+    public func loadTeacherNotes() async throws -> [TeacherNote] {
+        try await fetchAndCache(
+            key: KretaCacheKey.teacherNotes,
+            fetch: { [upstream] in try await upstream.loadTeacherNotes() }
+        )
+    }
+
+    public func loadNoticeboard() async throws -> [NoticeboardEntry] {
+        try await fetchAndCache(
+            key: KretaCacheKey.noticeboard,
+            fetch: { [upstream] in try await upstream.loadNoticeboard() }
+        )
+    }
+
+    public func loadInboxMessages() async throws -> [InboxMessage] {
+        try await fetchAndCache(
+            key: KretaCacheKey.inboxMessages,
+            fetch: { [upstream] in try await upstream.loadInboxMessages() }
+        )
+    }
+
+    // MARK: - Core Cache Engine
+
+    private func fetchAndCache<Value: Codable & Sendable>(
+        key: String,
+        transformFallback: (@Sendable (Value) -> Value)? = nil,
+        fetch: @Sendable () async throws -> Value
+    ) async throws -> Value {
+        if isSessionKnownExpired {
+            if let cached = await cache.load(Value.self, forKey: key, instituteCode: instituteCode) {
+                await onSessionExpired?(true)
+                return transformFallback?(cached) ?? cached
+            }
+            await onSessionExpired?(false)
+            throw KretaError.sessionExpired
+        }
+
+        do {
+            let fresh = try await fetch()
+            let now = Date()
+            await cache.save(fresh, forKey: key, instituteCode: instituteCode, now: now)
+            await onLiveSyncSuccess?(now)
+            return fresh
+        } catch let kErr as KretaError {
+            if kErr == .cancelled {
+                throw kErr
+            }
+            if kErr == .sessionExpired {
+                isSessionKnownExpired = true
+                if let cached = await cache.load(Value.self, forKey: key, instituteCode: instituteCode) {
+                    await onSessionExpired?(true)
+                    return transformFallback?(cached) ?? cached
+                }
+                await onSessionExpired?(false)
+                throw kErr
+            }
+            if let cached = await cache.load(Value.self, forKey: key, instituteCode: instituteCode) {
+                await onOfflineFallback?()
+                return transformFallback?(cached) ?? cached
+            }
+            throw kErr
+        } catch is CancellationError {
+            throw KretaError.cancelled
+        } catch {
+            if let cached = await cache.load(Value.self, forKey: key, instituteCode: instituteCode) {
+                await onOfflineFallback?()
+                return transformFallback?(cached) ?? cached
+            }
+            throw KretaError.networkFailure(error.localizedDescription)
+        }
+    }
 }
 
 // MARK: - Live Verified API Implementation

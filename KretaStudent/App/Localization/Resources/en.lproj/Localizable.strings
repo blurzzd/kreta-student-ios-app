@@ -189,6 +189,21 @@
 "settings.privacyBody" = "Session cookies are stored strictly locally in iOS Keychain. No data is shared with third parties, and credentials are never written to logs.";
 "settings.disclaimerTitle" = "Unofficial Client";
 "settings.disclaimerBody" = "This application is an independent open-source project and is not affiliated with the operators of KRÉTA.";
+"settings.cacheSection" = "Offline Cache";
+"settings.cacheLastSynced" = "Last Synced";
+"settings.cacheNeverSynced" = "Not synced yet";
+"settings.cacheRefreshNow" = "Refresh Cache Now";
+"settings.cacheSignInToRefresh" = "Sign In to Refresh Cache";
+"settings.cacheFooter" = "Your data is cached locally on device so it loads instantly next time you open the app. Signing out clears all cached data.";
+
+/* Persistent Cache Banner */
+"cache.banner.refreshing" = "Refreshing cached data...";
+"cache.banner.expiredTitle" = "Showing cached data from last login";
+"cache.banner.expiredSubtitleWithDate" = "Session expired • Saved %@";
+"cache.banner.expiredSubtitle" = "Session expired • Sign in to refresh";
+"cache.banner.signInAction" = "Sign In";
+"cache.banner.offlineTitle" = "Offline • Showing cached data";
+"cache.banner.offlineSubtitleWithDate" = "Last synced %@";
 
 /* Errors */
 "error.sessionExpired" = "Your KRÉTA session has expired. Please sign in again.";

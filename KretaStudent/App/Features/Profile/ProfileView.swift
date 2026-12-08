@@ -12,6 +12,8 @@ public struct ProfileView: View {
     public var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
+                CacheSyncBannerView()
+
                 if let profile {
                     // Identity Hero Card
                     VStack(spacing: 12) {
@@ -79,9 +81,15 @@ public struct ProfileView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(l10n.t("profile.title"))
-        .task {
-            isLoading = true
-            profile = try? await appState.dataProvider.loadProfile()
+        .task(id: appState.refreshGeneration) {
+            if let cached = await appState.dataProvider.cachedProfile() {
+                profile = cached
+            } else {
+                isLoading = true
+            }
+            if let fresh = try? await appState.dataProvider.loadProfile() {
+                profile = fresh
+            }
             isLoading = false
         }
     }

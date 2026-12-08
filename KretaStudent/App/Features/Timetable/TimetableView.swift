@@ -74,9 +74,15 @@ public struct TimetableView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 12) {
-                        if let error = viewModel.error {
+                        CacheSyncBannerView()
+
+                        if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
                             ErrorBannerView(message: error.localizedMessage(using: l10n)) {
-                                Task { await viewModel.loadWeek(using: appState.dataProvider) }
+                                if error == .sessionExpired {
+                                    appState.presentReauthentication()
+                                } else {
+                                    Task { await viewModel.loadWeek(using: appState.dataProvider) }
+                                }
                             }
                         }
 
@@ -177,6 +183,9 @@ public struct TimetableView: View {
                 if viewModel.lessons.isEmpty {
                     await viewModel.loadWeek(using: appState.dataProvider)
                 }
+            }
+            .onChange(of: appState.refreshGeneration) { _, _ in
+                Task { await viewModel.loadWeek(using: appState.dataProvider) }
             }
             .sheet(item: $selectedLesson) { lesson in
                 LessonDetailSheet(lesson: lesson)

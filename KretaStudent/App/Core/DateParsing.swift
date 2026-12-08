@@ -66,6 +66,15 @@ public enum KretaDateParser {
         return formatter.string(from: date)
     }
 
+    public static func shortDateTimeString(from date: Date, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = budapestTimeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
     public static func editorialDateHeader(from date: Date, locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale

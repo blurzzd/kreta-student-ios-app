@@ -13,9 +13,15 @@ public struct GradesView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
-                    if let error = viewModel.error {
+                    CacheSyncBannerView()
+
+                    if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
                         ErrorBannerView(message: error.localizedMessage(using: l10n)) {
-                            Task { await viewModel.load(using: appState.dataProvider) }
+                            if error == .sessionExpired {
+                                appState.presentReauthentication()
+                            } else {
+                                Task { await viewModel.load(using: appState.dataProvider) }
+                            }
                         }
                     }
 
@@ -164,6 +170,9 @@ public struct GradesView: View {
                 if viewModel.subjects.isEmpty {
                     await viewModel.load(using: appState.dataProvider)
                 }
+            }
+            .onChange(of: appState.refreshGeneration) { _, _ in
+                Task { await viewModel.load(using: appState.dataProvider) }
             }
         }
     }

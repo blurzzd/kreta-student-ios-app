@@ -189,6 +189,21 @@
 "settings.privacyBody" = "A munkamenet-adatokat kizárólag az iOS Kulcskarika (Keychain) tárolja helyben. Harmadik fél felé nem történik adattovábbítás, és naplófájlokba nem kerülnek hitelesítési adatok.";
 "settings.disclaimerTitle" = "Nem hivatalos kliens";
 "settings.disclaimerBody" = "Ez az alkalmazás független, nyílt forráskódú projekt, nem áll kapcsolatban a KRÉTA rendszer üzemeltetőivel.";
+"settings.cacheSection" = "Helyi gyorsítótár";
+"settings.cacheLastSynced" = "Utolsó szinkronizálás";
+"settings.cacheNeverSynced" = "Még nincs mentve";
+"settings.cacheRefreshNow" = "Gyorsítótár frissítése most";
+"settings.cacheSignInToRefresh" = "Bejelentkezés a gyorsítótár frissítéséhez";
+"settings.cacheFooter" = "Az adatok titkosítva tárolódnak az eszközön, így következő megnyitáskor azonnal betöltenek. Kijelentkezéskor a gyorsítótár törlődik.";
+
+/* Persistent Cache Banner */
+"cache.banner.refreshing" = "Gyorsítótár frissítése...";
+"cache.banner.expiredTitle" = "Mentett adatok az előző belépésből";
+"cache.banner.expiredSubtitleWithDate" = "A munkamenet lejárt • Mentve: %@";
+"cache.banner.expiredSubtitle" = "A munkamenet lejárt • Jelentkezz be a frissítéshez";
+"cache.banner.signInAction" = "Belépés";
+"cache.banner.offlineTitle" = "Offline mód • Mentett adatok";
+"cache.banner.offlineSubtitleWithDate" = "Utoljára frissítve: %@";
 
 /* Errors */
 "error.sessionExpired" = "A KRÉTA munkamenet lejárt. Kérjük, jelentkezz be újra.";

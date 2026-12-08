@@ -29,21 +29,44 @@ public final class GradesViewModel: ObservableObject {
         error = nil
         defer { isLoading = false }
 
+        if let cachedSummaries = await provider.cachedSubjectSummaries() {
+            self.subjects = cachedSummaries.sorted {
+                $0.subjectName.localizedCaseInsensitiveCompare($1.subjectName) == .orderedAscending
+            }
+            var cachedMap: [Int: [EvaluationItem]] = [:]
+            for subject in cachedSummaries {
+                if let evals = await provider.cachedSubjectEvaluations(subjectId: subject.subjectId, subjectName: subject.subjectName) {
+                    cachedMap[subject.subjectId] = evals
+                }
+            }
+            if !cachedMap.isEmpty {
+                self.evaluationsBySubject = cachedMap
+            }
+        }
+
         do {
             let summaries = try await provider.loadSubjectSummaries()
-            self.subjects = summaries.sorted { $0.subjectName.localizedCaseInsensitiveCompare($1.subjectName) == .orderedAscending }
+            self.subjects = summaries.sorted {
+                $0.subjectName.localizedCaseInsensitiveCompare($1.subjectName) == .orderedAscending
+            }
 
             var map: [Int: [EvaluationItem]] = [:]
             for subject in summaries {
                 if let details = try? await provider.loadSubjectEvaluations(subjectId: subject.subjectId, subjectName: subject.subjectName) {
                     map[subject.subjectId] = details
+                } else if let existing = evaluationsBySubject[subject.subjectId] {
+                    map[subject.subjectId] = existing
                 }
             }
             self.evaluationsBySubject = map
         } catch let kErr as KretaError {
-            if kErr != .cancelled { self.error = kErr }
+            if kErr != .cancelled && self.subjects.isEmpty {
+                self.error = kErr
+            }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if self.subjects.isEmpty {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
     }
 

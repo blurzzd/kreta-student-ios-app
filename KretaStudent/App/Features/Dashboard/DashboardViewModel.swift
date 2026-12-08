@@ -25,6 +25,10 @@ public final class DashboardViewModel: ObservableObject {
         let monday = KretaDateParser.mondayOfWeek(containing: now)
         let friday = Calendar(identifier: .gregorian).date(byAdding: .day, value: 5, to: monday) ?? now
 
+        // Step 1: Hydrate immediately from persisted disk cache so cold launch displays data without waiting
+        await hydrateFromCache(using: provider, monday: monday, friday: friday, now: now)
+
+        // Step 2: Revalidate against live data (or fall back cleanly to disk cache if offline / session expired)
         do {
             async let profTask = provider.loadProfile()
             async let maintTask = provider.loadMaintenanceWarning()
@@ -39,20 +43,7 @@ public final class DashboardViewModel: ObservableObject {
             self.maintenance = await maintTask
 
             let weekLessons = try await timetableTask
-            let todays = weekLessons.filter { lesson in
-                guard let d = lesson.startDate ?? lesson.date else { return false }
-                return KretaDateParser.isSameDay(d, now)
-            }
-            // If weekend (no classes today), show the next school day's classes cleanly
-            if todays.isEmpty, let firstUpcoming = weekLessons.first(where: { ($0.startDate ?? .distantPast) >= now }),
-               let upcomingDay = firstUpcoming.startDate {
-                self.todayLessons = weekLessons.filter { lesson in
-                    guard let d = lesson.startDate else { return false }
-                    return KretaDateParser.isSameDay(d, upcomingDay)
-                }
-            } else {
-                self.todayLessons = todays
-            }
+            self.todayLessons = Self.selectSpotlightDayLessons(from: weekLessons, now: now)
 
             self.upcomingHomework = (try? await hwTask) ?? []
             self.upcomingExams = (try? await examsTask) ?? []
@@ -60,7 +51,6 @@ public final class DashboardViewModel: ObservableObject {
             let summaries = (try? await subjectsTask) ?? []
             self.overallAverage = GradeCalculator.overallAverage(for: summaries)
 
-            // Fetch recent evaluations from top 3 subjects concurrently
             var collectedGrades: [EvaluationItem] = []
             for subject in summaries.prefix(3) {
                 if let details = try? await provider.loadSubjectEvaluations(subjectId: subject.subjectId, subjectName: subject.subjectName) {
@@ -77,12 +67,72 @@ public final class DashboardViewModel: ObservableObject {
             self.attendanceSummary = AttendanceSummary(items: absences)
             self.notes = (try? await notesTask) ?? []
         } catch let kErr as KretaError {
-            if kErr != .cancelled {
+            if kErr != .cancelled && self.profile == nil {
                 self.error = kErr
             }
         } catch {
-            self.error = .networkFailure(error.localizedDescription)
+            if self.profile == nil {
+                self.error = .networkFailure(error.localizedDescription)
+            }
         }
+    }
+
+    private func hydrateFromCache(
+        using provider: KretaDataProvider,
+        monday: Date,
+        friday: Date,
+        now: Date
+    ) async {
+        if let cachedProf = await provider.cachedProfile() {
+            self.profile = cachedProf
+        }
+        if let cachedWeek = await provider.cachedTimetable(start: monday, end: friday) {
+            self.todayLessons = Self.selectSpotlightDayLessons(from: cachedWeek, now: now)
+        }
+        if let cachedHW = await provider.cachedHomework() {
+            self.upcomingHomework = cachedHW
+        }
+        if let cachedExams = await provider.cachedAnnouncedExams() {
+            self.upcomingExams = cachedExams
+        }
+        if let cachedSubjects = await provider.cachedSubjectSummaries() {
+            self.overallAverage = GradeCalculator.overallAverage(for: cachedSubjects)
+            var collected: [EvaluationItem] = []
+            for subject in cachedSubjects.prefix(3) {
+                if let details = await provider.cachedSubjectEvaluations(subjectId: subject.subjectId, subjectName: subject.subjectName) {
+                    collected.append(contentsOf: details)
+                }
+            }
+            if !collected.isEmpty {
+                self.recentGrades = Array(
+                    collected
+                        .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+                        .prefix(5)
+                )
+            }
+        }
+        if let cachedAbsences = await provider.cachedAbsences() {
+            self.attendanceSummary = AttendanceSummary(items: cachedAbsences)
+        }
+        if let cachedNotes = await provider.cachedTeacherNotes() {
+            self.notes = cachedNotes
+        }
+    }
+
+    private static func selectSpotlightDayLessons(from weekLessons: [TimetableLesson], now: Date) -> [TimetableLesson] {
+        let todays = weekLessons.filter { lesson in
+            guard let d = lesson.startDate ?? lesson.date else { return false }
+            return KretaDateParser.isSameDay(d, now)
+        }
+        if todays.isEmpty,
+           let firstUpcoming = weekLessons.first(where: { ($0.startDate ?? .distantPast) >= now }),
+           let upcomingDay = firstUpcoming.startDate {
+            return weekLessons.filter { lesson in
+                guard let d = lesson.startDate else { return false }
+                return KretaDateParser.isSameDay(d, upcomingDay)
+            }
+        }
+        return todays
     }
 
     public func currentLesson(at now: Date = Date()) -> TimetableLesson? {

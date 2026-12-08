@@ -61,19 +61,34 @@ public enum AppearancePreference: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Tactile Haptics
+// MARK: - Tactile Haptics (Reused Generators)
 @MainActor
 public enum Haptics {
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let lightImpactGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumImpactGenerator = UIImpactFeedbackGenerator(style: .medium)
+    private static let softImpactGenerator = UIImpactFeedbackGenerator(style: .soft)
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+
     public static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
+        selectionGenerator.selectionChanged()
     }
 
     public static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
+        switch style {
+        case .light:
+            lightImpactGenerator.impactOccurred()
+        case .medium:
+            mediumImpactGenerator.impactOccurred()
+        case .soft:
+            softImpactGenerator.impactOccurred()
+        default:
+            UIImpactFeedbackGenerator(style: style).impactOccurred()
+        }
     }
 
     public static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        notificationGenerator.notificationOccurred(.success)
     }
 }
 
@@ -86,28 +101,30 @@ public struct SurfaceCardModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         let borderOpacity = colorScheme == .dark ? 0.09 : 0.06
-        let shadowOpacity = colorScheme == .dark ? 0.22 : 0.045
+        let shadowOpacity = colorScheme == .dark ? 0.16 : 0.04
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         content
             .padding(padding)
             .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(Color(.secondarySystemGroupedBackground))
-                    if let tint {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(tint.opacity(colorScheme == .dark ? 0.11 : 0.06))
+                // Applying shadow directly to the opaque background shape avoids offscreen
+                // alpha-mask rasterization of the entire card hierarchy during scrolling.
+                shape
+                    .fill(Color(.secondarySystemGroupedBackground))
+                    .shadow(color: Color.black.opacity(shadowOpacity), radius: 5, x: 0, y: 2)
+                    .overlay {
+                        if let tint {
+                            shape.fill(tint.opacity(colorScheme == .dark ? 0.11 : 0.06))
+                        }
                     }
-                }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .strokeBorder(
                         (tint ?? Color.primary).opacity(tint != nil ? 0.20 : borderOpacity),
                         lineWidth: 1
                     )
             }
-            .shadow(color: Color.black.opacity(shadowOpacity), radius: 12, x: 0, y: 4)
     }
 }
 

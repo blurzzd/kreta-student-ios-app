@@ -74,7 +74,7 @@ public struct AttendanceView: View {
                 } else if viewModel.filteredItems.isEmpty {
                     EmptyStateCard(icon: "checkmark.shield", message: l10n.t("attendance.empty"))
                 } else {
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 10) {
                         ForEach(viewModel.filteredItems) { item in
                             let stripeColor: Color = item.isExcused ? .green : (item.isDelay ? .orange : .red)
                             HStack(alignment: .top, spacing: 12) {

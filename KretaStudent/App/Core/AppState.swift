@@ -178,11 +178,29 @@ public final class AppState: ObservableObject {
         )
 
         if let subjects = resolvedSubjects, !reauthRequired {
-            for subject in subjects {
-                _ = try? await provider.loadSubjectEvaluations(
-                    subjectId: subject.subjectId,
-                    subjectName: subject.subjectName
-                )
+            let maxConcurrency = 4
+            await withTaskGroup(of: Void.self) { group in
+                var iterator = subjects.makeIterator()
+                for _ in 0..<min(maxConcurrency, subjects.count) {
+                    if let subject = iterator.next() {
+                        group.addTask {
+                            _ = try? await provider.loadSubjectEvaluations(
+                                subjectId: subject.subjectId,
+                                subjectName: subject.subjectName
+                            )
+                        }
+                    }
+                }
+                while await group.next() != nil {
+                    if let nextSubject = iterator.next() {
+                        group.addTask {
+                            _ = try? await provider.loadSubjectEvaluations(
+                                subjectId: nextSubject.subjectId,
+                                subjectName: nextSubject.subjectName
+                            )
+                        }
+                    }
+                }
             }
             let validIDs = Set(subjects.map(\.subjectId))
             await persistentCache.pruneOrphanedSubjectEvaluations(
@@ -280,16 +298,26 @@ public final class AppState: ObservableObject {
 
     private func recordLiveSyncSuccess(_ syncedDate: Date, forInstitute expectedCode: String) {
         guard session?.instituteCode == expectedCode else { return }
-        lastCacheSyncDate = syncedDate
-        reauthRequired = false
-        isOfflineUsingCache = false
+        if lastCacheSyncDate == nil || syncedDate.timeIntervalSince(lastCacheSyncDate!) >= 5.0 {
+            lastCacheSyncDate = syncedDate
+        }
+        if reauthRequired {
+            reauthRequired = false
+        }
+        if isOfflineUsingCache {
+            isOfflineUsingCache = false
+        }
     }
 
     private func recordSessionExpired(servedFromCache: Bool, forInstitute expectedCode: String) {
         guard session?.instituteCode == expectedCode else { return }
         if servedFromCache {
-            reauthRequired = true
-            isOfflineUsingCache = false
+            if !reauthRequired {
+                reauthRequired = true
+            }
+            if isOfflineUsingCache {
+                isOfflineUsingCache = false
+            }
         } else {
             handleSessionExpired()
         }
@@ -297,7 +325,7 @@ public final class AppState: ObservableObject {
 
     private func recordOfflineFallback(forInstitute expectedCode: String) {
         guard session?.instituteCode == expectedCode else { return }
-        if !reauthRequired {
+        if !reauthRequired && !isOfflineUsingCache {
             isOfflineUsingCache = true
         }
     }

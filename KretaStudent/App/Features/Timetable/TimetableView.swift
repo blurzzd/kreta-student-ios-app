@@ -73,7 +73,7 @@ public struct TimetableView: View {
                 .background(Color(.systemGroupedBackground))
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
+                    LazyVStack(spacing: 12) {
                         CacheSyncBannerView()
 
                         if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
@@ -141,7 +141,7 @@ public struct TimetableView: View {
                                                 .foregroundStyle(.tertiary)
                                                 .padding(.vertical, 6)
                                         } else {
-                                            VStack(spacing: 8) {
+                                            LazyVStack(spacing: 8) {
                                                 ForEach(dayLessons) { lesson in
                                                     Button {
                                                         Haptics.selection()

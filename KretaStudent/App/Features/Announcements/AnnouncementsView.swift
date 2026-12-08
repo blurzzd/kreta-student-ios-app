@@ -19,7 +19,7 @@ public struct AnnouncementsView: View {
 
     public var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 AnimatedPillPicker(
                     options: AnnouncementsFilter.allCases,
                     selection: $filter,
@@ -131,7 +131,7 @@ public struct AnnouncementsView: View {
                         if viewModel.inbox.isEmpty && !viewModel.isLoading {
                             EmptyStateCard(icon: "tray", message: l10n.t("announcements.emptyInbox"))
                         } else {
-                            VStack(spacing: 10) {
+                            LazyVStack(spacing: 10) {
                                 ForEach(viewModel.inbox) { msg in
                                     HStack(alignment: .top, spacing: 12) {
                                         AvatarMonogramView(name: msg.senderName, size: 40)

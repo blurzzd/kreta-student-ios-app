@@ -52,9 +52,20 @@ public final class DashboardViewModel: ObservableObject {
             self.overallAverage = GradeCalculator.overallAverage(for: summaries)
 
             var collectedGrades: [EvaluationItem] = []
-            for subject in summaries.prefix(3) {
-                if let details = try? await provider.loadSubjectEvaluations(subjectId: subject.subjectId, subjectName: subject.subjectName) {
-                    collectedGrades.append(contentsOf: details)
+            let topSubjects = Array(summaries.prefix(3))
+            await withTaskGroup(of: [EvaluationItem]?.self) { group in
+                for subject in topSubjects {
+                    group.addTask {
+                        try? await provider.loadSubjectEvaluations(
+                            subjectId: subject.subjectId,
+                            subjectName: subject.subjectName
+                        )
+                    }
+                }
+                for await details in group {
+                    if let details {
+                        collectedGrades.append(contentsOf: details)
+                    }
                 }
             }
             self.recentGrades = Array(

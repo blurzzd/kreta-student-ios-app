@@ -10,25 +10,33 @@ public enum TimetableDisplayMode: String, CaseIterable, Identifiable {
 @MainActor
 public final class TimetableViewModel: ObservableObject {
     @Published public var displayMode: TimetableDisplayMode = .day
-    @Published public var selectedWeekStart: Date = KretaDateParser.mondayOfWeek(containing: Date())
+    @Published public var selectedWeekStart: Date = KretaDateParser.mondayOfWeek(containing: Date()) {
+        didSet {
+            weekDays = KretaDateParser.weekDays(startingFrom: selectedWeekStart, count: 5)
+        }
+    }
     @Published public var selectedDay: Date = Date()
-    @Published public private(set) var lessons: [TimetableLesson] = []
+    @Published public private(set) var lessons: [TimetableLesson] = [] {
+        didSet {
+            rebuildLessonsByDay()
+        }
+    }
     @Published public private(set) var isLoading: Bool = false
     @Published public private(set) var error: KretaError?
 
+    public private(set) var weekDays: [Date]
+    private var lessonsByDayKey: [String: [TimetableLesson]] = [:]
     private var displayedWeekKey: String?
 
-    public init() {}
-
-    public var weekDays: [Date] {
-        KretaDateParser.weekDays(startingFrom: selectedWeekStart, count: 5)
+    public init() {
+        let initialWeekStart = KretaDateParser.mondayOfWeek(containing: Date())
+        self.selectedWeekStart = initialWeekStart
+        self.weekDays = KretaDateParser.weekDays(startingFrom: initialWeekStart, count: 5)
     }
 
     public func lessons(for day: Date) -> [TimetableLesson] {
-        lessons.filter { lesson in
-            guard let d = lesson.startDate ?? lesson.date else { return false }
-            return KretaDateParser.isSameDay(d, day)
-        }
+        let key = KretaDateParser.apiDateString(from: day)
+        return lessonsByDayKey[key] ?? []
     }
 
     public func loadWeek(using provider: KretaDataProvider) async {
@@ -36,7 +44,7 @@ public final class TimetableViewModel: ObservableObject {
         error = nil
         defer { isLoading = false }
 
-        let end = Calendar(identifier: .gregorian).date(byAdding: .day, value: 5, to: selectedWeekStart) ?? selectedWeekStart
+        let end = KretaDateParser.budapestCalendar.date(byAdding: .day, value: 5, to: selectedWeekStart) ?? selectedWeekStart
         let targetKey = KretaCacheKey.timetable(start: selectedWeekStart, end: end)
 
         if let cached = await provider.cachedTimetable(start: selectedWeekStart, end: end) {
@@ -62,8 +70,7 @@ public final class TimetableViewModel: ObservableObject {
     }
 
     public func shiftWeek(by delta: Int, using provider: KretaDataProvider) async {
-        let cal = Calendar(identifier: .gregorian)
-        if let nextMonday = cal.date(byAdding: .weekOfYear, value: delta, to: selectedWeekStart) {
+        if let nextMonday = KretaDateParser.budapestCalendar.date(byAdding: .weekOfYear, value: delta, to: selectedWeekStart) {
             selectedWeekStart = nextMonday
             selectedDay = nextMonday
             await loadWeek(using: provider)
@@ -75,5 +82,15 @@ public final class TimetableViewModel: ObservableObject {
         selectedWeekStart = KretaDateParser.mondayOfWeek(containing: now)
         selectedDay = now
         await loadWeek(using: provider)
+    }
+
+    private func rebuildLessonsByDay() {
+        var grouped: [String: [TimetableLesson]] = [:]
+        for lesson in lessons {
+            guard let d = lesson.startDate ?? lesson.date else { continue }
+            let key = KretaDateParser.apiDateString(from: d)
+            grouped[key, default: []].append(lesson)
+        }
+        lessonsByDayKey = grouped
     }
 }

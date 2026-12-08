@@ -16,7 +16,7 @@ public struct DashboardView: View {
     public var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                     editorialHeader
 
                     CacheSyncBannerView()

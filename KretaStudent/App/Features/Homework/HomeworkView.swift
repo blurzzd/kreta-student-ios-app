@@ -78,7 +78,7 @@ public struct HomeworkView: View {
                             }
                             .surfaceCard(cornerRadius: 16, padding: 14)
 
-                            VStack(spacing: 10) {
+                            LazyVStack(spacing: 10) {
                                 ForEach(viewModel.homework) { item in
                                     homeworkCard(item)
                                 }
@@ -93,7 +93,7 @@ public struct HomeworkView: View {
                         if viewModel.exams.isEmpty {
                             EmptyStateCard(icon: "pencil.and.list.clipboard", message: l10n.t("homework.examsEmpty"))
                         } else {
-                            VStack(spacing: 10) {
+                            LazyVStack(spacing: 10) {
                                 ForEach(viewModel.exams) { exam in
                                     examCard(exam)
                                 }

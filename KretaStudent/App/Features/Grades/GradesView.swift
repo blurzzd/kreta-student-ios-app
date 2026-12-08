@@ -12,7 +12,7 @@ public struct GradesView: View {
     public var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+                LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                     CacheSyncBannerView()
 
                     if let error = viewModel.error, !(error == .sessionExpired && appState.reauthRequired) {
@@ -90,7 +90,7 @@ public struct GradesView: View {
                         } else if viewModel.subjects.isEmpty {
                             EmptyStateCard(icon: "chart.bar.doc.horizontal", message: l10n.t("grades.empty"))
                         } else {
-                            VStack(spacing: 10) {
+                            LazyVStack(spacing: 10) {
                                 ForEach(viewModel.subjects) { subject in
                                     let evals = viewModel.evaluations(for: subject)
                                     let computedAvg = subject.average ?? GradeCalculator.weightedAverage(for: evals)
@@ -242,6 +242,12 @@ public struct SubjectGradesDetailView: View {
     public let evaluations: [EvaluationItem]
     public let allSubjects: [SubjectGradeSummary]
 
+    private let realAverage: Double?
+    private let exactRealAverage: Double?
+    private let realOverall: Double?
+    private let realTrend: [GradeTrendPoint]
+    private let accent: Color
+
     @State private var simulatedGrades: [SimulatedGrade] = []
 
     public init(
@@ -252,11 +258,16 @@ public struct SubjectGradesDetailView: View {
         self.subject = subject
         self.evaluations = evaluations
         self.allSubjects = allSubjects
+        let computedWeighted = GradeCalculator.weightedAverage(for: evaluations)
+        let baseline = subject.average ?? computedWeighted
+        self.realAverage = baseline
+        self.exactRealAverage = computedWeighted ?? baseline
+        self.realOverall = GradeCalculator.overallAverage(for: allSubjects)
+        self.realTrend = GradeCalculator.cumulativeTrend(for: evaluations)
+        self.accent = AppTheme.subjectAccent(for: subject.subjectName)
     }
 
     public var body: some View {
-        let realAverage = subject.average ?? GradeCalculator.weightedAverage(for: evaluations)
-        let exactRealAverage = GradeCalculator.weightedAverage(for: evaluations) ?? realAverage
         let isSimulating = !simulatedGrades.isEmpty
         let simulatedAverage = isSimulating
             ? GradeCalculator.simulatedWeightedAverage(evaluations: evaluations, simulatedGrades: simulatedGrades)
@@ -267,7 +278,6 @@ public struct SubjectGradesDetailView: View {
             return sim - real
         }()
 
-        let realOverall = GradeCalculator.overallAverage(for: allSubjects)
         let projectedOverall = isSimulating
             ? GradeCalculator.projectedOverallAverage(
                 for: allSubjects,
@@ -276,14 +286,12 @@ public struct SubjectGradesDetailView: View {
             )
             : nil
 
-        let realTrend = GradeCalculator.cumulativeTrend(for: evaluations)
         let projectedTrend = isSimulating
             ? GradeCalculator.projectedTrendPoints(evaluations: evaluations, simulatedGrades: simulatedGrades)
             : []
-        let accent = AppTheme.subjectAccent(for: subject.subjectName)
 
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
@@ -427,7 +435,7 @@ public struct SubjectGradesDetailView: View {
                     if evaluations.isEmpty {
                         EmptyStateCard(icon: "doc.text", message: l10n.t("grades.detail.noEvaluations"))
                     } else {
-                        VStack(spacing: 10) {
+                        LazyVStack(spacing: 10) {
                             ForEach(evaluations) { item in
                                 HStack(alignment: .top, spacing: 14) {
                                     GradeBadge(text: item.shortBadgeText, numericValue: item.numericGrade)

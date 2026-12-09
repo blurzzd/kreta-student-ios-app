@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 public final class AppState: ObservableObject {
     private static let sessionKey = "active_student_session_v1"
+    private static let credentialsKey = "saved_student_credentials_v1"
     private static let appearanceKey = "hu.kretastudent.appearance"
 
     @Published public private(set) var session: StudentSession?
@@ -20,6 +21,8 @@ public final class AppState: ObservableObject {
     @Published public private(set) var reauthRequired: Bool = false
     @Published public private(set) var isOfflineUsingCache: Bool = false
     @Published public private(set) var isRefreshingCache: Bool = false
+    @Published public private(set) var isAutoReauthenticating: Bool = false
+    @Published public private(set) var hasSavedAutoLogin: Bool = false
     @Published public private(set) var lastCacheSyncDate: Date?
     @Published public private(set) var refreshGeneration: Int = 0
     @Published public var showReauthSheet: Bool = false
@@ -28,15 +31,19 @@ public final class AppState: ObservableObject {
     public let persistentCache: PersistentDataCache
     private let secureStore: SecureStore
     private let defaults: UserDefaults
+    private let authenticator: any KretaOIDCAuthenticating
     private let liveProviderFactory: @Sendable (KretaAPIClient, StudentSession) -> any KretaDataProvider
 
     private var activeProvider: (any KretaDataProvider)?
+    private var autoReauthTask: Task<Bool, Never>?
+    private var autoReauthExhaustedForCurrentExpiry: Bool = false
 
     public init(
         apiClient: KretaAPIClient = KretaAPIClient(),
         persistentCache: PersistentDataCache = PersistentDataCache(),
         secureStore: SecureStore = KeychainStore(),
         defaults: UserDefaults = .standard,
+        authenticator: any KretaOIDCAuthenticating = KretaOIDCAuthenticator(),
         liveProviderFactory: @escaping @Sendable (KretaAPIClient, StudentSession) -> any KretaDataProvider = {
             LiveKretaDataProvider(client: $0, studentSession: $1)
         }
@@ -45,6 +52,7 @@ public final class AppState: ObservableObject {
         self.persistentCache = persistentCache
         self.secureStore = secureStore
         self.defaults = defaults
+        self.authenticator = authenticator
         self.liveProviderFactory = liveProviderFactory
 
         if let savedAppearance = defaults.string(forKey: Self.appearanceKey),
@@ -59,6 +67,9 @@ public final class AppState: ObservableObject {
             self.session = restored
             self.activeProvider = buildProvider(for: restored)
             if !restored.isDemo {
+                if let savedCreds = loadSavedCredentials(), savedCreds.instituteCode == restored.instituteCode {
+                    self.hasSavedAutoLogin = true
+                }
                 let code = restored.instituteCode
                 Task { [weak self] in
                     guard let self else { return }
@@ -95,6 +106,113 @@ public final class AppState: ObservableObject {
         return HTMLUtilities.parseInstituteSelectorHTML(html)
     }
 
+    /// Signs in natively with KRÉTA student credentials via the official OIDC flow,
+    /// optionally saving credentials in Apple's iOS Keychain for automatic background session renewal.
+    public func signInWithCredentials(
+        institute: InstituteItem,
+        username: String,
+        password: String,
+        rememberForAutoLogin: Bool = true,
+        now: Date = Date()
+    ) async throws {
+        let result = try await authenticator.authenticate(
+            instituteCode: institute.code,
+            username: username,
+            password: password
+        )
+
+        if rememberForAutoLogin {
+            let creds = StoredCredentials(
+                instituteCode: institute.code,
+                instituteName: institute.displayName,
+                username: username.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password
+            )
+            saveCredentials(creds)
+        } else {
+            clearSavedCredentials()
+        }
+
+        autoReauthExhaustedForCurrentExpiry = false
+        await activateLiveSession(
+            institute: institute,
+            portalCookies: result.portalCookies,
+            bffCookies: result.bffCookies,
+            now: now
+        )
+    }
+
+    /// Attempts silent background re-authentication using Keychain-stored credentials when
+    /// KRÉTA's 45-minute session cookie expires. Returns true if session + cache were renewed.
+    @discardableResult
+    public func attemptAutomaticReauthentication(now: Date = Date()) async -> Bool {
+        if let existingTask = autoReauthTask {
+            return await existingTask.value
+        }
+
+        guard let currentSession = session,
+              !currentSession.isDemo,
+              let creds = loadSavedCredentials(),
+              creds.instituteCode == currentSession.instituteCode else {
+            return false
+        }
+
+        let auth = authenticator
+        let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard let self else { return false }
+            self.isAutoReauthenticating = true
+            defer {
+                self.isAutoReauthenticating = false
+                self.autoReauthTask = nil
+            }
+
+            do {
+                let result = try await auth.authenticate(
+                    instituteCode: creds.instituteCode,
+                    username: creds.username,
+                    password: creds.password
+                )
+                self.autoReauthExhaustedForCurrentExpiry = false
+                await self.activateLiveSession(
+                    institute: InstituteItem(code: creds.instituteCode, displayName: creds.instituteName),
+                    portalCookies: result.portalCookies,
+                    bffCookies: result.bffCookies,
+                    now: now
+                )
+                return true
+            } catch let authError as OIDCAuthError {
+                switch authError {
+                case .invalidCredentials:
+                    // Lockout protection: wipe stale password immediately after 1 failed attempt
+                    self.clearSavedCredentials()
+                    self.autoReauthExhaustedForCurrentExpiry = true
+                    self.reauthRequired = true
+                    self.isOfflineUsingCache = false
+                case .requiresInteractiveWebLogin, .unexpectedResponse:
+                    self.autoReauthExhaustedForCurrentExpiry = true
+                    self.reauthRequired = true
+                    self.isOfflineUsingCache = false
+                case .networkFailure:
+                    self.isOfflineUsingCache = true
+                }
+                return false
+            } catch {
+                self.isOfflineUsingCache = true
+                return false
+            }
+        }
+
+        autoReauthTask = task
+        return await task.value
+    }
+
+    public func clearSavedCredentials() {
+        secureStore.delete(forKey: Self.credentialsKey)
+        if hasSavedAutoLogin {
+            hasSavedAutoLogin = false
+        }
+    }
+
     /// Activates a newly authenticated live KRÉTA session (either initial login or re-authentication)
     /// and immediately refreshes the persistent disk cache across all student features.
     public func activateLiveSession(
@@ -107,6 +225,9 @@ public final class AppState: ObservableObject {
         if previousLiveInstitute != institute.code {
             await persistentCache.clearAll()
             lastCacheSyncDate = nil
+            if let saved = loadSavedCredentials(), saved.instituteCode != institute.code {
+                clearSavedCredentials()
+            }
         }
 
         await apiClient.clearCache()
@@ -122,6 +243,7 @@ public final class AppState: ObservableObject {
         // Best-effort switch to Ellenorzo student/guardian role if session landed on role chooser
         _ = try? await apiClient.fetchData(.changeRole("Ellenorzo"), studentSession: newSession)
 
+        autoReauthExhaustedForCurrentExpiry = false
         reauthRequired = false
         isOfflineUsingCache = false
         showReauthSheet = false
@@ -277,14 +399,32 @@ public final class AppState: ObservableObject {
     // MARK: - Helpers
 
     private func resetSessionState() {
+        autoReauthTask?.cancel()
+        autoReauthTask = nil
+        autoReauthExhaustedForCurrentExpiry = false
         session = nil
         activeProvider = nil
         reauthRequired = false
         isOfflineUsingCache = false
         isRefreshingCache = false
+        isAutoReauthenticating = false
+        hasSavedAutoLogin = false
         lastCacheSyncDate = nil
         showReauthSheet = false
         secureStore.delete(forKey: Self.sessionKey)
+        secureStore.delete(forKey: Self.credentialsKey)
+    }
+
+    private func saveCredentials(_ credentials: StoredCredentials) {
+        if let data = try? JSONEncoder().encode(credentials) {
+            try? secureStore.save(data, forKey: Self.credentialsKey)
+            hasSavedAutoLogin = true
+        }
+    }
+
+    private func loadSavedCredentials() -> StoredCredentials? {
+        guard let data = secureStore.load(forKey: Self.credentialsKey) else { return nil }
+        return try? JSONDecoder().decode(StoredCredentials.self, from: data)
     }
 
     private func persist(session: StudentSession) {
@@ -311,6 +451,14 @@ public final class AppState: ObservableObject {
 
     private func recordSessionExpired(servedFromCache: Bool, forInstitute expectedCode: String) {
         guard session?.instituteCode == expectedCode else { return }
+
+        if hasSavedAutoLogin && !autoReauthExhaustedForCurrentExpiry {
+            Task { [weak self] in
+                await self?.attemptAutomaticReauthentication()
+            }
+            return
+        }
+
         if servedFromCache {
             if !reauthRequired {
                 reauthRequired = true

@@ -204,6 +204,22 @@
 "cache.banner.signInAction" = "Belépés";
 "cache.banner.offlineTitle" = "Offline mód • Mentett adatok";
 "cache.banner.offlineSubtitleWithDate" = "Utoljára frissítve: %@";
+"cache.banner.autoReauthenticating" = "Munkamenet automatikus megújítása...";
+
+/* Keychain Auto-Login */
+"login.usernamePlaceholder" = "Felhasználónév (pl. oktatási azonosító)";
+"login.passwordPlaceholder" = "Jelszó";
+"login.rememberAutoLogin" = "Maradjak bejelentkezve";
+"login.rememberAutoLoginHint" = "Mentés az Apple Kulcskarikába az automatikus megújításhoz";
+"login.signInButton" = "Bejelentkezés";
+"login.signingIn" = "Bejelentkezés...";
+"login.signInWebFallback" = "Bejelentkezés a KRÉTA weboldalon";
+"login.keychainHint" = "A belépési adatok kizárólag az eszköz titkosított Apple Kulcskarikájában tárolódnak, és kijelentkezéskor törlődnek.";
+"login.error.invalidCredentials" = "Hibás felhasználónév vagy jelszó.";
+"login.error.webRequired" = "A KRÉTA további megerősítést kér. Kérjük, jelentkezz be a weboldalon.";
+"settings.autoLoginTitle" = "Automatikus megújítás";
+"settings.autoLoginActive" = "Kulcskarikában mentve (eszközön)";
+"settings.forgetPassword" = "Jelszó törlése";
 
 /* Errors */
 "error.sessionExpired" = "A KRÉTA munkamenet lejárt. Kérjük, jelentkezz be újra.";

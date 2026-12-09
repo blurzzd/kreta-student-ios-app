@@ -204,6 +204,22 @@
 "cache.banner.signInAction" = "Sign In";
 "cache.banner.offlineTitle" = "Offline • Showing cached data";
 "cache.banner.offlineSubtitleWithDate" = "Last synced %@";
+"cache.banner.autoReauthenticating" = "Renewing session automatically...";
+
+/* Keychain Auto-Login */
+"login.usernamePlaceholder" = "Username (e.g. student ID)";
+"login.passwordPlaceholder" = "Password";
+"login.rememberAutoLogin" = "Keep me signed in";
+"login.rememberAutoLoginHint" = "Save in Apple Keychain for automatic session renewal";
+"login.signInButton" = "Sign In";
+"login.signingIn" = "Signing In...";
+"login.signInWebFallback" = "Sign in via KRÉTA Website";
+"login.keychainHint" = "Credentials are stored exclusively in this device's encrypted Apple Keychain and wiped immediately when you sign out.";
+"login.error.invalidCredentials" = "Invalid username or password.";
+"login.error.webRequired" = "KRÉTA requires interactive verification. Please sign in via the website.";
+"settings.autoLoginTitle" = "Automatic Session Renewal";
+"settings.autoLoginActive" = "Saved in Keychain (this device only)";
+"settings.forgetPassword" = "Forget Password";
 
 /* Errors */
 "error.sessionExpired" = "Your KRÉTA session has expired. Please sign in again.";

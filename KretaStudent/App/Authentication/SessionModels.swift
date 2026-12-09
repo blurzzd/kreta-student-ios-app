@@ -26,6 +26,24 @@ public struct StoredCookie: Codable, Equatable, Sendable {
     }
 }
 
+/// Optional Keychain-stored student credentials used for automatic background session renewal
+/// when KRÉTA's 45-minute cookie expires.
+/// Stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and wiped immediately on Sign Out
+/// or on the first invalid-credential response (account lockout protection).
+public struct StoredCredentials: Codable, Equatable, Sendable {
+    public let instituteCode: String
+    public let instituteName: String
+    public let username: String
+    public let password: String
+
+    public init(instituteCode: String, instituteName: String, username: String, password: String) {
+        self.instituteCode = instituteCode
+        self.instituteName = instituteName
+        self.username = username
+        self.password = password
+    }
+}
+
 public struct StudentSession: Codable, Equatable, Sendable {
     public let instituteCode: String
     public let instituteName: String

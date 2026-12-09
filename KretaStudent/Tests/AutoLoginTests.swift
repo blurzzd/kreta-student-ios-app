@@ -66,11 +66,11 @@ private final class MockOIDCProtocol: URLProtocol {
             }
             let html = """
             <html><body>
+            <!-- harmless script comment mentioning captcha or authenticator -->
             <form method="post" action="/account/login">
                 <input type="hidden" name="ReturnUrl" value="/connect/authorize/callback?client_id=kreta-web" />
                 <input type="hidden" name="IsTemporaryLogin" value="False" />
-                <input type="hidden" name="loginType" value="Kreta" />
-                <input name="__RequestVerificationToken" type="hidden" value="csrf_tok_12345" />
+                <input name="__RequestVerificationToken" type="hidden" value="CfDJ8_csrf_tok_1234567890abcdef" />
             </form>
             </body></html>
             """
@@ -85,13 +85,37 @@ private final class MockOIDCProtocol: URLProtocol {
             return
         }
 
-        // 4. IDP Account/Login POST -> validates credentials
+        // 4. IDP Account/Login POST -> validates credentials & required InstituteLogin + Origin
         if host == "idp.e-kreta.hu" && method == "POST" && path == "/account/login" {
             if Self.scenario == .invalidPassword {
                 respond(
                     status: 200,
                     headers: ["Content-Type": "text/html"],
                     body: #"<html><body><div class="validation-summary-errors">Hibás felhasználónév vagy jelszó</div></body></html>"#
+                )
+                return
+            }
+            let origin = request.value(forHTTPHeaderField: "Origin") ?? ""
+            var bodyData = request.httpBody
+            if bodyData == nil, let stream = request.httpBodyStream {
+                stream.open()
+                var collected = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let read = stream.read(&buffer, maxLength: buffer.count)
+                    if read > 0 { collected.append(buffer, count: read) } else { break }
+                }
+                stream.close()
+                bodyData = collected
+            }
+            let bodyStr = bodyData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            guard origin == "https://idp.e-kreta.hu",
+                  bodyStr.contains("loginType=InstituteLogin"),
+                  bodyStr.contains("ClientId=") else {
+                respond(
+                    status: 200,
+                    headers: ["Content-Type": "text/html"],
+                    body: #"<html><body>Missing InstituteLogin or Origin</body></html>"#
                 )
                 return
             }
@@ -133,7 +157,20 @@ private final class MockOIDCProtocol: URLProtocol {
             return
         }
 
-        // 7. Tenant portal landing / ChangeRole / BFF best-effort
+        // 7. ChangeRole("Ellenorzo") refreshes kreta.application with active role context
+        if host == "minta-gimn.e-kreta.hu" && method == "POST" && path.contains("changerole") {
+            respond(
+                status: 200,
+                headers: [
+                    "Content-Type": "application/json",
+                    "Set-Cookie": "kreta.application=fresh_ellenorzo_cookie_v3; Path=/; Secure; HttpOnly"
+                ],
+                body: #"{"Url":"/Intezmeny/Faliujsag","Success":true}"#
+            )
+            return
+        }
+
+        // 8. Tenant portal landing / BFF best-effort
         respond(
             status: 200,
             headers: ["Content-Type": "application/json"],
@@ -288,7 +325,7 @@ final class AutoLoginTests: XCTestCase {
             username: "71234567890",
             password: "TestPassword+123!"
         )
-        XCTAssertTrue(result.portalCookies.contains(where: { $0.name == "kreta.application" && $0.value == "fresh_live_cookie_v2" }))
+        XCTAssertTrue(result.portalCookies.contains(where: { $0.name == "kreta.application" && $0.value == "fresh_ellenorzo_cookie_v3" }))
     }
 
     func testHeadlessOIDCAuthenticatorDetectsInvalidCredentials() async {

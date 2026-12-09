@@ -26,17 +26,26 @@ public protocol KretaOIDCAuthenticating: Sendable {
 }
 
 /// Performs the verified KRÉTA Web Portal OpenID Connect Authorization Code (`form_post`) flow
-/// over an isolated ephemeral `URLSession`, obtaining fresh `kreta.application` (and best-effort `bff`)
-/// session cookies without requiring the user to interact with the KRÉTA website.
+/// over an isolated ephemeral `URLSession`, obtaining fresh `kreta.application` (with active
+/// `Ellenorzo` role) and best-effort `bff` session cookies without requiring website interaction.
+///
+/// Mirrors the verified KRÉTA browser capture flow:
+/// 1. GET https://<institute>.e-kreta.hu/ -> redirects to idp.e-kreta.hu/Account/Login
+/// 2. Best-effort POST idp.e-kreta.hu/account/checkpasswordforwhitespaces
+/// 3. POST idp.e-kreta.hu/account/login (with ClientId, InstituteCode, loginType=InstituteLogin, __RequestVerificationToken)
+/// 4. Follow authorize/callback -> POST OIDC code/scope/state/session_state form to school portal
+/// 5. Best-effort POST /Adminisztracio/SzerepkorValaszto/ChangeRole {"Role":"Ellenorzo"} (captures refreshed cookie)
+/// 6. Best-effort silent SSO for eÜgyintézés BFF inbox cookies
 ///
 /// Safety guarantees:
 /// - Never logs passwords, cookies, or tokens.
-/// - Never attempts to bypass CAPTCHAs, MFA, or interactive challenges; detects them and throws
+/// - Never attempts to bypass CAPTCHAs, MFA/2FA, or interactive challenges; detects them and throws
 ///   `.requiresInteractiveWebLogin` so the UI falls back to `WebOIDCLoginView`.
 /// - Strictly verifies HTTPS `*.e-kreta.hu` hosts before submitting credentials.
 public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked Sendable {
     private static let browserUserAgent =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1"
+    private static let idpOrigin = "https://idp.e-kreta.hu"
 
     private let protocolClasses: [AnyClass]?
 
@@ -76,23 +85,29 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             startingAt: portalStartURL,
             session: session,
             cookieJar: cookieJar,
-            maxHops: 10
+            maxHops: 12,
+            extraHeaders: [
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-User": "?1",
+                "Sec-Fetch-Dest": "document"
+            ]
         )
 
         let loginPageURL = loginPageResponse.url ?? portalStartURL
         let loginHTML = String(data: loginPageData, encoding: .utf8) ?? ""
 
-        // If already redirected straight into an OIDC callback form (e.g., active SSO), complete it directly
+        // If already redirected straight into an OIDC callback form, complete it directly
         if let callbackForm = Self.parseOIDCCallbackForm(from: loginHTML, baseURL: loginPageURL) {
-            return try await completeCallbackForm(
-                callbackForm,
+            return try await completePortalHandoff(
+                callbackForm: callbackForm,
                 instituteCode: trimmedCode,
                 session: session,
                 cookieJar: cookieJar
             )
         }
 
-        // Detect CAPTCHA / MFA / unexpected anti-bot page and fall back to interactive WebView
+        // Detect active CAPTCHA widget or MFA page on login screen
         if Self.requiresInteractiveChallenge(html: loginHTML, url: loginPageURL) {
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
@@ -102,16 +117,37 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
 
-        guard let verificationToken = Self.extractInputValue(named: "__RequestVerificationToken", in: loginHTML) else {
+        guard let verificationToken = Self.extractAntiforgeryToken(in: loginHTML) else {
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
 
         let returnUrl = Self.extractInputValue(named: "ReturnUrl", in: loginHTML)
             ?? Self.queryParameter(named: "ReturnUrl", from: loginPageURL)
             ?? ""
-        let loginType = Self.extractInputValue(named: "loginType", in: loginHTML) ?? "Kreta"
+        let loginType = Self.extractInputValue(named: "loginType", in: loginHTML) ?? "InstituteLogin"
         let isTemporary = Self.extractInputValue(named: "IsTemporaryLogin", in: loginHTML) ?? "False"
+        let clientId = Self.extractInputValue(named: "ClientId", in: loginHTML) ?? ""
 
+        // Step 2: Best-effort whitespace pre-check mirroring browser flow
+        if let checkURL = URL(string: "\(Self.idpOrigin)/account/checkpasswordforwhitespaces") {
+            var checkReq = URLRequest(url: checkURL)
+            checkReq.httpMethod = "POST"
+            checkReq.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+            checkReq.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+            checkReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+            checkReq.setValue(Self.idpOrigin, forHTTPHeaderField: "Origin")
+            checkReq.setValue(loginPageURL.absoluteString, forHTTPHeaderField: "Referer")
+            let checkBody: [String: Any?] = [
+                "password": password,
+                "username": nil,
+                "redirectUri": nil,
+                "token": nil
+            ]
+            checkReq.httpBody = try? JSONSerialization.data(withJSONObject: checkBody.mapValues { $0 ?? NSNull() })
+            _ = try? await performRequest(checkReq, session: session, cookieJar: cookieJar)
+        }
+
+        // Step 3: POST credentials to idp.e-kreta.hu/account/login (exact field names from KRÉTA dumps)
         let formActionRaw = Self.extractFormAction(in: loginHTML) ?? "/account/login"
         guard let postURL = URL(string: formActionRaw, relativeTo: loginPageURL)?.absoluteURL,
               let postHost = postURL.host?.lowercased(),
@@ -120,9 +156,9 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
 
-        // Step 2: POST credentials to idp.e-kreta.hu/account/login
         let formFields: [(String, String)] = [
             ("ReturnUrl", returnUrl),
+            ("ClientId", clientId),
             ("IsTemporaryLogin", isTemporary),
             ("InstituteCode", trimmedCode),
             ("UserName", trimmedUser),
@@ -135,101 +171,132 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         loginPost.httpMethod = "POST"
         loginPost.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         loginPost.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        loginPost.setValue(Self.idpOrigin, forHTTPHeaderField: "Origin")
         loginPost.setValue(loginPageURL.absoluteString, forHTTPHeaderField: "Referer")
         loginPost.httpBody = Self.formURLEncoded(formFields).data(using: .utf8)
 
         let (postData, postResponse) = try await performRequest(loginPost, session: session, cookieJar: cookieJar)
 
-        // Check if IDP returned 200 on the login page (wrong username/password or interactive challenge)
-        if postResponse.statusCode == 200 {
-            let postHTML = String(data: postData, encoding: .utf8) ?? ""
-            if Self.requiresInteractiveChallenge(html: postHTML, url: postResponse.url ?? postURL) {
-                throw OIDCAuthError.requiresInteractiveWebLogin
-            }
-            if let callbackForm = Self.parseOIDCCallbackForm(from: postHTML, baseURL: postResponse.url ?? postURL) {
-                return try await completeCallbackForm(
-                    callbackForm,
-                    instituteCode: trimmedCode,
-                    session: session,
-                    cookieJar: cookieJar
-                )
-            }
-            throw OIDCAuthError.invalidCredentials
+        // Follow any redirects returned by POST /account/login (e.g. -> /connect/authorize/callback or /account/loginwithtwofactor)
+        let finalData: Data
+        let finalResponse: HTTPURLResponse
+        if (300...399).contains(postResponse.statusCode),
+           let location = postResponse.value(forHTTPHeaderField: "Location"),
+           let nextURL = URL(string: location, relativeTo: postResponse.url ?? postURL)?.absoluteURL {
+            (finalData, finalResponse) = try await followRedirects(
+                startingAt: nextURL,
+                session: session,
+                cookieJar: cookieJar,
+                maxHops: 12
+            )
+        } else {
+            finalData = postData
+            finalResponse = postResponse
         }
 
-        guard (300...399).contains(postResponse.statusCode),
-              let location = postResponse.value(forHTTPHeaderField: "Location"),
-              let nextURL = URL(string: location, relativeTo: postResponse.url ?? postURL)?.absoluteURL else {
-            throw OIDCAuthError.unexpectedResponse("HTTP \(postResponse.statusCode)")
-        }
+        let finalURL = finalResponse.url ?? postURL
+        let finalHTML = String(data: finalData, encoding: .utf8) ?? ""
 
-        // Step 3: Follow redirect to /connect/authorize/callback?...
-        let (callbackData, callbackResponse) = try await followRedirects(
-            startingAt: nextURL,
-            session: session,
-            cookieJar: cookieJar,
-            maxHops: 10
-        )
-
-        let callbackURL = callbackResponse.url ?? nextURL
-        let callbackHTML = String(data: callbackData, encoding: .utf8) ?? ""
-
-        if Self.requiresInteractiveChallenge(html: callbackHTML, url: callbackURL) {
+        // Check for 2FA / interactive challenge after login POST
+        if Self.requiresInteractiveChallenge(html: finalHTML, url: finalURL) {
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
 
-        // Step 4: Parse OIDC form_post (code, scope, state, session_state) and POST back to tenant portal
-        if let callbackForm = Self.parseOIDCCallbackForm(from: callbackHTML, baseURL: callbackURL) {
-            return try await completeCallbackForm(
-                callbackForm,
+        // Step 4: Parse OIDC form_post (code, scope, state, session_state) and POST to school portal
+        if let callbackForm = Self.parseOIDCCallbackForm(from: finalHTML, baseURL: finalURL) {
+            return try await completePortalHandoff(
+                callbackForm: callbackForm,
                 instituteCode: trimmedCode,
                 session: session,
                 cookieJar: cookieJar
             )
         }
 
-        // If cookies already contain kreta.application after redirect, return them directly
-        let extracted = Self.extractCookies(from: cookieJar, instituteCode: trimmedCode)
-        if extracted.portalCookies.contains(where: { $0.name == "kreta.application" }) {
-            return extracted
+        // If still on /account/login (without twofactor) with login form -> invalid credentials
+        let finalPath = finalURL.path.lowercased()
+        if finalPath.contains("/account/login") && !finalPath.contains("twofactor") {
+            throw OIDCAuthError.invalidCredentials
         }
 
-        throw OIDCAuthError.requiresInteractiveWebLogin
+        // Fallback: visit /Adminisztracio/BelepesKezelo in case IDP redirected directly to school
+        if let belepesURL = URL(string: "https://\(trimmedCode).e-kreta.hu/Adminisztracio/BelepesKezelo") {
+            let (bData, bResp) = try await followRedirects(
+                startingAt: belepesURL,
+                session: session,
+                cookieJar: cookieJar,
+                maxHops: 8
+            )
+            let bHTML = String(data: bData, encoding: .utf8) ?? ""
+            if let callbackForm = Self.parseOIDCCallbackForm(from: bHTML, baseURL: bResp.url ?? belepesURL) {
+                return try await completePortalHandoff(
+                    callbackForm: callbackForm,
+                    instituteCode: trimmedCode,
+                    session: session,
+                    cookieJar: cookieJar
+                )
+            }
+        }
+
+        return try await finalizePortalSession(instituteCode: trimmedCode, session: session, cookieJar: cookieJar)
     }
 
-    // MARK: - Callback Completion & Best-Effort BFF SSO
+    // MARK: - Portal Handoff, Role Selection & Best-Effort BFF SSO
 
     private struct CallbackForm {
         let actionURL: URL
         let fields: [(String, String)]
     }
 
-    private func completeCallbackForm(
-        _ form: CallbackForm,
+    private func completePortalHandoff(
+        callbackForm: CallbackForm,
         instituteCode: String,
         session: URLSession,
         cookieJar: InMemoryCookieJar
     ) async throws -> OIDCAuthResult {
-        var callbackPost = URLRequest(url: form.actionURL)
+        var callbackPost = URLRequest(url: callbackForm.actionURL)
         callbackPost.httpMethod = "POST"
         callbackPost.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
         callbackPost.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        callbackPost.httpBody = Self.formURLEncoded(form.fields).data(using: .utf8)
+        callbackPost.setValue(Self.idpOrigin, forHTTPHeaderField: "Origin")
+        callbackPost.httpBody = Self.formURLEncoded(callbackForm.fields).data(using: .utf8)
 
         let (_, response) = try await performRequest(callbackPost, session: session, cookieJar: cookieJar)
 
         if (300...399).contains(response.statusCode),
            let loc = response.value(forHTTPHeaderField: "Location"),
-           let next = URL(string: loc, relativeTo: response.url ?? form.actionURL)?.absoluteURL {
+           let next = URL(string: loc, relativeTo: response.url ?? callbackForm.actionURL)?.absoluteURL {
             _ = try? await followRedirects(
                 startingAt: next,
                 session: session,
                 cookieJar: cookieJar,
-                maxHops: 6
+                maxHops: 8
             )
         }
 
-        // Best-effort silent SSO for eÜgyintézés BFF inbox messages using the active idp.application cookie
+        return try await finalizePortalSession(instituteCode: instituteCode, session: session, cookieJar: cookieJar)
+    }
+
+    private func finalizePortalSession(
+        instituteCode: String,
+        session: URLSession,
+        cookieJar: InMemoryCookieJar
+    ) async throws -> OIDCAuthResult {
+        let schoolOrigin = "https://\(instituteCode).e-kreta.hu"
+
+        // Step 5: Switch to Ellenorzo role inside this cookie jar so the refreshed kreta.application cookie is captured!
+        if let changeRoleURL = URL(string: "\(schoolOrigin)/Adminisztracio/SzerepkorValaszto/ChangeRole") {
+            var roleReq = URLRequest(url: changeRoleURL)
+            roleReq.httpMethod = "POST"
+            roleReq.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
+            roleReq.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+            roleReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+            roleReq.setValue(schoolOrigin, forHTTPHeaderField: "Origin")
+            roleReq.setValue("\(schoolOrigin)/Adminisztracio/BelepesKezelo", forHTTPHeaderField: "Referer")
+            roleReq.httpBody = #"{"Role":"Ellenorzo"}"#.data(using: .utf8)
+            _ = try? await performRequest(roleReq, session: session, cookieJar: cookieJar)
+        }
+
+        // Step 6: Best-effort silent SSO for eÜgyintézés BFF inbox messages using the active idp.application cookie
         if let bffLoginURL = URL(string: "https://eugyintezes.e-kreta.hu/api/bff/login?returnUrl=/uzenetek") {
             _ = try? await followRedirects(
                 startingAt: bffLoginURL,
@@ -252,7 +319,8 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         startingAt url: URL,
         session: URLSession,
         cookieJar: InMemoryCookieJar,
-        maxHops: Int
+        maxHops: Int,
+        extraHeaders: [String: String] = [:]
     ) async throws -> (Data, HTTPURLResponse) {
         var currentURL = url
         for _ in 0..<maxHops {
@@ -260,6 +328,10 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             req.httpMethod = "GET"
             req.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
             req.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            req.setValue("hu-HU,hu;q=0.9,en-US;q=0.8,en;q=0.7", forHTTPHeaderField: "Accept-Language")
+            for (k, v) in extraHeaders {
+                req.setValue(v, forHTTPHeaderField: k)
+            }
 
             let (data, response) = try await performRequest(req, session: session, cookieJar: cookieJar)
 
@@ -333,17 +405,24 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
 
     static func requiresInteractiveChallenge(html: String, url: URL) -> Bool {
         let lowerPath = url.path.lowercased()
-        if lowerPath.contains("twofactor") || lowerPath.contains("mfa") || lowerPath.contains("changepassword") {
+        if lowerPath.contains("loginwithtwofactor")
+            || lowerPath.contains("twofactor")
+            || lowerPath.contains("changepassword") {
             return true
         }
         let lowerHTML = html.lowercased()
+        // Specific active CAPTCHA / 2FA widget markers (avoid bare substring false positives)
         let challengeMarkers = [
-            "g-recaptcha",
-            "h-captcha",
-            "cf-turnstile",
-            "captcha",
-            "twofactorcode",
-            "authenticatorcode"
+            "class=\"g-recaptcha\"",
+            "class='g-recaptcha'",
+            "class=\"h-captcha\"",
+            "class='h-captcha'",
+            "class=\"cf-turnstile\"",
+            "class='cf-turnstile'",
+            "name=\"verificationvalue\"",
+            "name='verificationvalue'",
+            "class=\"otp-input\"",
+            "name=\"verificationtype\""
         ]
         return challengeMarkers.contains { lowerHTML.contains($0) }
     }
@@ -357,24 +436,65 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             return nil
         }
 
-        var fields: [(String, String)] = [("code", code)]
-        for fieldName in ["scope", "state", "session_state", "id_token"] {
-            if let val = extractInputValue(named: fieldName, in: html) {
-                fields.append((fieldName, val))
+        // Collect all <input> fields inside the callback form (preserving code, scope, state, session_state, etc.)
+        var fields: [(String, String)] = []
+        var seen = Set<String>()
+        let inputPatterns = [
+            #"<input\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*>"#,
+            #"<input\b[^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>"#
+        ]
+        let nsRange = NSRange(html.startIndex..., in: html)
+        for (idx, pattern) in inputPatterns.enumerated() {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: html, range: nsRange) {
+                guard match.numberOfRanges >= 3,
+                      let r1 = Range(match.range(at: 1), in: html),
+                      let r2 = Range(match.range(at: 2), in: html) else { continue }
+                let name = idx == 0 ? String(html[r1]) : String(html[r2])
+                let rawVal = idx == 0 ? String(html[r2]) : String(html[r1])
+                if !seen.contains(name) {
+                    seen.insert(name)
+                    fields.append((name, HTMLUtilities.decodeEntities(rawVal)))
+                }
             }
         }
+        if !seen.contains("code") {
+            fields.insert(("code", code), at: 0)
+        }
         return CallbackForm(actionURL: actionURL, fields: fields)
+    }
+
+    static func extractAntiforgeryToken(in html: String) -> String? {
+        if let standard = extractInputValue(named: "__RequestVerificationToken", in: html), !standard.isEmpty {
+            return standard
+        }
+        // Fallback for ASP.NET CfDJ... antiforgery tokens near RequestVerificationToken
+        let fallbackPatterns = [
+            #"RequestVerificationToken.{0,120}?(CfDJ[A-Za-z0-9_-]{20,})"#,
+            #"(CfDJ[A-Za-z0-9_-]{30,}).{0,120}?RequestVerificationToken"#
+        ]
+        let nsRange = NSRange(html.startIndex..., in: html)
+        for pattern in fallbackPatterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]),
+               let match = regex.firstMatch(in: html, range: nsRange),
+               match.numberOfRanges >= 2,
+               let range = Range(match.range(at: 1), in: html) {
+                return String(html[range])
+            }
+        }
+        return nil
     }
 
     static func extractInputValue(named name: String, in html: String) -> String? {
         let escapedName = NSRegularExpression.escapedPattern(for: name)
         let patterns = [
             #"<input\b[^>]*\bname\s*=\s*["']\#(escapedName)["'][^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*>"#,
-            #"<input\b[^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*\bname\s*=\s*["']\#(escapedName)["'][^>]*>"#
+            #"<input\b[^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*\bname\s*=\s*["']\#(escapedName)["'][^>]*>"#,
+            #"<input\b[^>]*\bid\s*=\s*["']\#(escapedName)["'][^>]*\bvalue\s*=\s*["']([^"']*)["'][^>]*>"#
         ]
         let nsRange = NSRange(html.startIndex..., in: html)
         for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]),
                let match = regex.firstMatch(in: html, range: nsRange),
                match.numberOfRanges >= 2,
                let range = Range(match.range(at: 1), in: html) {

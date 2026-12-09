@@ -285,7 +285,7 @@ public final class AppState: ObservableObject {
         async let noticeboardTask: [NoticeboardEntry]? = try? provider.loadNoticeboard()
         async let inboxTask: [InboxMessage]? = try? provider.loadInboxMessages()
 
-        let (_, _, _, _, resolvedSubjects, _, _, _, _, _, _) = await (
+        let (resolvedProfile, _, resolvedCurrentWeek, resolvedNextWeek, resolvedSubjects, resolvedHW, resolvedExams, _, _, _, _) = await (
             profileTask,
             weeksTask,
             currentTimetableTask,
@@ -298,6 +298,45 @@ public final class AppState: ObservableObject {
             noticeboardTask,
             inboxTask
         )
+
+        let combinedLessons = (resolvedCurrentWeek ?? []) + (resolvedNextWeek ?? [])
+        let mappedLessons: [WidgetLesson] = combinedLessons.compactMap { lesson in
+            guard let start = lesson.startDate, let end = lesson.endDate else { return nil }
+            return WidgetLesson(
+                id: lesson.id,
+                subject: lesson.displaySubject,
+                classroom: lesson.classroom,
+                teacherName: lesson.teacherName,
+                periodNumber: lesson.periodNumber,
+                startDate: start,
+                endDate: end,
+                isCancelled: lesson.state == .cancelled,
+                isSubstituted: lesson.isSubstituted,
+                hasExam: lesson.hasAnnouncedExam,
+                hasHomework: lesson.hasHomework
+            )
+        }
+        if resolvedProfile != nil || !mappedLessons.isEmpty || resolvedSubjects != nil {
+            let fullName = resolvedProfile?.displayName ?? ""
+            let parts = fullName.split(separator: " ")
+            let firstName = parts.count >= 2 ? String(parts.last ?? "") : fullName
+            let avg = resolvedSubjects.flatMap { GradeCalculator.overallAverage(for: $0) }
+            let hwItems = (resolvedHW ?? []).prefix(5).map {
+                WidgetHomework(id: $0.id, subject: $0.subjectName, text: $0.text, deadline: $0.deadline)
+            }
+            let examItems = (resolvedExams ?? []).prefix(4).map {
+                WidgetExam(id: $0.id, subject: $0.subjectName, title: $0.title ?? $0.modeName ?? $0.subjectName, date: $0.examDate)
+            }
+            WidgetSnapshotStore.shared.mutate { snap in
+                if !firstName.isEmpty { snap.studentFirstName = firstName }
+                snap.instituteName = currentSession.instituteName
+                if let avg { snap.overallAverage = avg }
+                if !mappedLessons.isEmpty { snap.lessons = mappedLessons }
+                if resolvedHW != nil { snap.upcomingHomework = hwItems }
+                if resolvedExams != nil { snap.upcomingExams = examItems }
+                snap.isDemoMode = false
+            }
+        }
 
         if let subjects = resolvedSubjects, !reauthRequired {
             let maxConcurrency = 4
@@ -413,6 +452,7 @@ public final class AppState: ObservableObject {
         showReauthSheet = false
         secureStore.delete(forKey: Self.sessionKey)
         secureStore.delete(forKey: Self.credentialsKey)
+        WidgetSnapshotStore.shared.clear()
     }
 
     private func saveCredentials(_ credentials: StoredCredentials) {

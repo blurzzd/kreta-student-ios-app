@@ -72,6 +72,17 @@ private struct RootContainerView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: appState.isAuthenticated)
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "kretastudent",
+                  let host = url.host?.lowercased() else { return }
+            switch host {
+            case "timetable": selectedTab = .timetable
+            case "grades": selectedTab = .grades
+            case "homework": selectedTab = .homework
+            case "more": selectedTab = .more
+            default: selectedTab = .dashboard
+            }
+        }
         .sheet(isPresented: $appState.showReauthSheet) {
             if let institute = appState.currentInstituteItem {
                 WebOIDCLoginView(institute: institute) { portalCookies, bffCookies in

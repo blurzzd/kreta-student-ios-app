@@ -43,11 +43,13 @@ public final class LocalizationManager: ObservableObject {
         guard language != newLanguage else { return }
         language = newLanguage
         defaults.set(newLanguage.rawValue, forKey: Self.storageKey)
+        WidgetSnapshotStore.shared.updateLanguage(newLanguage.rawValue)
     }
 
     public func resetToDeviceLanguage(preferredLanguages: [String] = Locale.preferredLanguages) {
         defaults.removeObject(forKey: Self.storageKey)
         language = AppLanguage.detect(from: preferredLanguages)
+        WidgetSnapshotStore.shared.updateLanguage(language.rawValue)
     }
 
     /// Resolves localized string from the cached `.lproj` bundle in O(1) after first lookup.

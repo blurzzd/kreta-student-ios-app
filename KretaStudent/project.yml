@@ -26,6 +26,11 @@ targets:
       - path: App
         excludes:
           - "Resources/Info.plist"
+          - "Resources/KretaStudent.entitlements"
+      - path: Shared
+    dependencies:
+      - target: KretaStudentWidgets
+        embed: true
     info:
       path: App/Resources/Info.plist
       properties:
@@ -36,6 +41,11 @@ targets:
         CFBundleLocalizations:
           - hu
           - en
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: hu.kretastudent.app
+            CFBundleURLSchemes:
+              - kretastudent
         UILaunchScreen:
           UIColorName: AccentColor
         UIApplicationSceneManifest:
@@ -45,6 +55,11 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         LSRequiresIPhoneOS: true
+    entitlements:
+      path: App/Resources/KretaStudent.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.hu.kretastudent.app
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.kretastudent.app
@@ -53,6 +68,40 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
+
+  KretaStudentWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - "Info.plist"
+          - "KretaStudentWidgets.entitlements"
+      - path: Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: "KRÉTA Widgets"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: hu
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/KretaStudentWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.hu.kretastudent.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: hu.kretastudent.app.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"
 
   KretaStudentTests:
     type: bundle.unit-test
@@ -73,6 +122,7 @@ schemes:
     build:
       targets:
         KretaStudent: all
+        KretaStudentWidgets: all
         KretaStudentTests: [test]
     test:
       targets:

@@ -60,8 +60,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.hu.kretastudent.app
-        keychain-access-groups:
-          - "$(AppIdentifierPrefix)hu.kretastudent.widget.shared"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.kretastudent.app
@@ -94,8 +92,6 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.hu.kretastudent.app
-        keychain-access-groups:
-          - "$(AppIdentifierPrefix)hu.kretastudent.widget.shared"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: hu.kretastudent.app.widgets

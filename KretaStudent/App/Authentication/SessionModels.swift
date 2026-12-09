@@ -26,8 +26,8 @@ public struct StoredCookie: Codable, Equatable, Sendable {
     }
 }
 
-/// Optional Keychain-stored student credentials used exclusively on the experimental branch
-/// for automatic background session renewal when KRÉTA's 45-minute cookie expires.
+/// Optional Keychain-stored student credentials used for automatic background session renewal
+/// when KRÉTA's 45-minute cookie expires.
 /// Stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and wiped immediately on Sign Out
 /// or on the first invalid-credential response (account lockout protection).
 public struct StoredCredentials: Codable, Equatable, Sendable {

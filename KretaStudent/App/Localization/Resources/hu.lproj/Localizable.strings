@@ -206,8 +206,7 @@
 "cache.banner.offlineSubtitleWithDate" = "Utoljára frissítve: %@";
 "cache.banner.autoReauthenticating" = "Munkamenet automatikus megújítása...";
 
-/* Experimental Keychain Auto-Login */
-"login.experimentalBadge" = "Kísérleti verzió";
+/* Keychain Auto-Login */
 "login.usernamePlaceholder" = "Felhasználónév (pl. oktatási azonosító)";
 "login.passwordPlaceholder" = "Jelszó";
 "login.rememberAutoLogin" = "Maradjak bejelentkezve";

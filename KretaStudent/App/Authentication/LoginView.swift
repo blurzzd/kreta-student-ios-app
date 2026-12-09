@@ -25,7 +25,7 @@ public struct LoginView: View {
                 VStack(spacing: 26) {
                     // Top Quick Language Bar
                     HStack(spacing: 8) {
-                        StatusPill(l10n.t("login.experimentalBadge"), tint: .orange, icon: "flask.fill")
+                        StatusPill(l10n.t("login.secureBadge"), tint: .secondary, icon: "lock.shield.fill")
                         Spacer()
                         Menu {
                             ForEach(AppLanguage.allCases) { lang in

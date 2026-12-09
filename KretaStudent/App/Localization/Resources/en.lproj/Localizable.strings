@@ -206,8 +206,7 @@
 "cache.banner.offlineSubtitleWithDate" = "Last synced %@";
 "cache.banner.autoReauthenticating" = "Renewing session automatically...";
 
-/* Experimental Keychain Auto-Login */
-"login.experimentalBadge" = "Experimental Build";
+/* Keychain Auto-Login */
 "login.usernamePlaceholder" = "Username (e.g. student ID)";
 "login.passwordPlaceholder" = "Password";
 "login.rememberAutoLogin" = "Keep me signed in";

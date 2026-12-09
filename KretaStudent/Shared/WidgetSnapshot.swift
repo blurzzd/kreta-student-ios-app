@@ -9,12 +9,52 @@ import WidgetKit
 public enum KretaWidgetConstants {
     public static let appGroupID = "group.hu.kretastudent.app"
     public static let snapshotStorageKey = "hu.kretastudent.widget.snapshot.v1"
+    public static let snapshotFilename = "kreta_widget_snapshot_v1.json"
     public static let languageStorageKey = "hu.kretastudent.selectedLanguage"
 
     public static let timetableURL = URL(string: "kretastudent://timetable")!
     public static let gradesURL = URL(string: "kretastudent://grades")!
     public static let homeworkURL = URL(string: "kretastudent://homework")!
     public static let dashboardURL = URL(string: "kretastudent://dashboard")!
+
+    /// Dynamically discovers the actual signed App Group ID from `embedded.mobileprovision`.
+    /// When sideloaded (AltStore, SideStore, Sideloadly, Xcode free provisioning), Apple's signer
+    /// rewrites `group.hu.kretastudent.app` to `group.hu.kretastudent.app.<TEAM_ID>` (or similar).
+    /// Reading the embedded provisioning profile in both the app and widget extension ensures both
+    /// processes always open the exact same shared App Group container.
+    public static func resolveAppGroupID(bundle: Bundle = .main) -> String {
+        if let profileURL = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: profileURL),
+           let extracted = extractAppGroupID(fromMobileProvisionData: data) {
+            return extracted
+        }
+        return appGroupID
+    }
+
+    public static func extractAppGroupID(fromMobileProvisionData data: Data) -> String? {
+        guard let startMarker = "<plist".data(using: .ascii),
+              let endMarker = "</plist>".data(using: .ascii),
+              let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, options: [], in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+
+        let plistData = data[startRange.lowerBound..<endRange.upperBound]
+        guard let plist = try? PropertyListSerialization.propertyList(from: Data(plistData), options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return nil
+        }
+
+        let nonEmpty = groups
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        if let preferred = nonEmpty.first(where: { $0.lowercased().contains("kretastudent") }) {
+            return preferred
+        }
+        return nonEmpty.first
+    }
 }
 
 // MARK: - Lightweight Shared Snapshot Models
@@ -201,16 +241,38 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 public final class WidgetSnapshotStore: @unchecked Sendable {
     public static let shared = WidgetSnapshotStore()
 
+    public let activeAppGroupID: String
+    private let sharedDirectoryURL: URL?
     private let defaults: UserDefaults
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private let reloadTimelines: () -> Void
 
+    public var isSharedAppGroupActive: Bool {
+        sharedDirectoryURL != nil
+    }
+
     public init(
+        appGroupID: String? = nil,
+        sharedDirectoryURL: URL? = nil,
         defaults: UserDefaults? = nil,
         reloadTimelines: (() -> Void)? = nil
     ) {
-        self.defaults = defaults ?? UserDefaults(suiteName: KretaWidgetConstants.appGroupID) ?? .standard
+        let resolvedGroup = appGroupID ?? KretaWidgetConstants.resolveAppGroupID()
+        self.activeAppGroupID = resolvedGroup
+
+        if let sharedDirectoryURL {
+            self.sharedDirectoryURL = sharedDirectoryURL
+        } else if defaults != nil {
+            // Isolated unit-test mode when caller injects a custom UserDefaults suite
+            self.sharedDirectoryURL = nil
+        } else {
+            self.sharedDirectoryURL = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: resolvedGroup
+            )
+        }
+
+        self.defaults = defaults ?? UserDefaults(suiteName: resolvedGroup) ?? .standard
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         self.encoder = enc
@@ -225,6 +287,13 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
     }
 
     public func load() -> WidgetSnapshot? {
+        // Prefer file-backed snapshot in the shared App Group container to avoid cfprefsd
+        // cross-process caching delays between the main app and the WidgetKit extension.
+        if let fileURL = snapshotFileURL,
+           let fileData = try? Data(contentsOf: fileURL),
+           let decoded = try? decoder.decode(WidgetSnapshot.self, from: fileData) {
+            return decoded
+        }
         guard let data = defaults.data(forKey: KretaWidgetConstants.snapshotStorageKey) else {
             return nil
         }
@@ -233,6 +302,13 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
 
     public func save(_ snapshot: WidgetSnapshot) {
         guard let data = try? encoder.encode(snapshot) else { return }
+        if let fileURL = snapshotFileURL {
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: fileURL, options: [.atomic])
+        }
         defaults.set(data, forKey: KretaWidgetConstants.snapshotStorageKey)
         reloadTimelines()
     }
@@ -256,11 +332,17 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
     }
 
     public func clear() {
+        if let fileURL = snapshotFileURL {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
         defaults.removeObject(forKey: KretaWidgetConstants.snapshotStorageKey)
         reloadTimelines()
     }
 
     public func resolvedLanguageCode() -> String {
+        if let existing = load(), existing.languageCode == "hu" || existing.languageCode == "en" {
+            return existing.languageCode
+        }
         if let saved = defaults.string(forKey: KretaWidgetConstants.languageStorageKey),
            saved == "hu" || saved == "en" {
             return saved
@@ -271,6 +353,10 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
             if lower.hasPrefix("en") { return "en" }
         }
         return "hu"
+    }
+
+    private var snapshotFileURL: URL? {
+        sharedDirectoryURL?.appendingPathComponent(KretaWidgetConstants.snapshotFilename, isDirectory: false)
     }
 }
 

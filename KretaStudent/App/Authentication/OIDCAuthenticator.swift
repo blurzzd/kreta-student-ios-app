@@ -58,17 +58,15 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             throw OIDCAuthError.unexpectedResponse("Invalid institute URL")
         }
 
-        let cookieStorage = HTTPCookieStorage()
         let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = cookieStorage
-        config.httpShouldSetCookies = true
-        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = false
         config.timeoutIntervalForRequest = 25
         config.timeoutIntervalForResource = 45
         if let protocolClasses {
             config.protocolClasses = protocolClasses
         }
 
+        let cookieJar = InMemoryCookieJar()
         let delegate = NoRedirectDelegate()
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -77,7 +75,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         let (loginPageData, loginPageResponse) = try await followRedirects(
             startingAt: portalStartURL,
             session: session,
-            cookieStorage: cookieStorage,
+            cookieJar: cookieJar,
             maxHops: 10
         )
 
@@ -90,7 +88,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
                 callbackForm,
                 instituteCode: trimmedCode,
                 session: session,
-                cookieStorage: cookieStorage
+                cookieJar: cookieJar
             )
         }
 
@@ -140,7 +138,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         loginPost.setValue(loginPageURL.absoluteString, forHTTPHeaderField: "Referer")
         loginPost.httpBody = Self.formURLEncoded(formFields).data(using: .utf8)
 
-        let (postData, postResponse) = try await performRequest(loginPost, session: session, cookieStorage: cookieStorage)
+        let (postData, postResponse) = try await performRequest(loginPost, session: session, cookieJar: cookieJar)
 
         // Check if IDP returned 200 on the login page (wrong username/password or interactive challenge)
         if postResponse.statusCode == 200 {
@@ -153,7 +151,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
                     callbackForm,
                     instituteCode: trimmedCode,
                     session: session,
-                    cookieStorage: cookieStorage
+                    cookieJar: cookieJar
                 )
             }
             throw OIDCAuthError.invalidCredentials
@@ -169,7 +167,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         let (callbackData, callbackResponse) = try await followRedirects(
             startingAt: nextURL,
             session: session,
-            cookieStorage: cookieStorage,
+            cookieJar: cookieJar,
             maxHops: 10
         )
 
@@ -186,12 +184,12 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
                 callbackForm,
                 instituteCode: trimmedCode,
                 session: session,
-                cookieStorage: cookieStorage
+                cookieJar: cookieJar
             )
         }
 
         // If cookies already contain kreta.application after redirect, return them directly
-        let extracted = Self.extractCookies(from: cookieStorage, instituteCode: trimmedCode)
+        let extracted = Self.extractCookies(from: cookieJar, instituteCode: trimmedCode)
         if extracted.portalCookies.contains(where: { $0.name == "kreta.application" }) {
             return extracted
         }
@@ -210,7 +208,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         _ form: CallbackForm,
         instituteCode: String,
         session: URLSession,
-        cookieStorage: HTTPCookieStorage
+        cookieJar: InMemoryCookieJar
     ) async throws -> OIDCAuthResult {
         var callbackPost = URLRequest(url: form.actionURL)
         callbackPost.httpMethod = "POST"
@@ -218,7 +216,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         callbackPost.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         callbackPost.httpBody = Self.formURLEncoded(form.fields).data(using: .utf8)
 
-        let (_, response) = try await performRequest(callbackPost, session: session, cookieStorage: cookieStorage)
+        let (_, response) = try await performRequest(callbackPost, session: session, cookieJar: cookieJar)
 
         if (300...399).contains(response.statusCode),
            let loc = response.value(forHTTPHeaderField: "Location"),
@@ -226,7 +224,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             _ = try? await followRedirects(
                 startingAt: next,
                 session: session,
-                cookieStorage: cookieStorage,
+                cookieJar: cookieJar,
                 maxHops: 6
             )
         }
@@ -236,12 +234,12 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             _ = try? await followRedirects(
                 startingAt: bffLoginURL,
                 session: session,
-                cookieStorage: cookieStorage,
+                cookieJar: cookieJar,
                 maxHops: 8
             )
         }
 
-        let extracted = Self.extractCookies(from: cookieStorage, instituteCode: instituteCode)
+        let extracted = Self.extractCookies(from: cookieJar, instituteCode: instituteCode)
         guard extracted.portalCookies.contains(where: { $0.name == "kreta.application" }) else {
             throw OIDCAuthError.requiresInteractiveWebLogin
         }
@@ -253,7 +251,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
     private func followRedirects(
         startingAt url: URL,
         session: URLSession,
-        cookieStorage: HTTPCookieStorage,
+        cookieJar: InMemoryCookieJar,
         maxHops: Int
     ) async throws -> (Data, HTTPURLResponse) {
         var currentURL = url
@@ -263,7 +261,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             req.setValue(Self.browserUserAgent, forHTTPHeaderField: "User-Agent")
             req.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
 
-            let (data, response) = try await performRequest(req, session: session, cookieStorage: cookieStorage)
+            let (data, response) = try await performRequest(req, session: session, cookieJar: cookieJar)
 
             if (300...399).contains(response.statusCode),
                let location = response.value(forHTTPHeaderField: "Location"),
@@ -279,15 +277,16 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
     private func performRequest(
         _ request: URLRequest,
         session: URLSession,
-        cookieStorage: HTTPCookieStorage
+        cookieJar: InMemoryCookieJar
     ) async throws -> (Data, HTTPURLResponse) {
         var mutableRequest = request
-        if let url = mutableRequest.url,
-           let cookies = cookieStorage.cookies(for: url),
-           !cookies.isEmpty {
-            let headers = HTTPCookie.requestHeaderFields(with: cookies)
-            for (k, v) in headers {
-                mutableRequest.setValue(v, forHTTPHeaderField: k)
+        if let url = mutableRequest.url {
+            let cookies = cookieJar.cookies(for: url)
+            if !cookies.isEmpty {
+                let headers = HTTPCookie.requestHeaderFields(with: cookies)
+                for (k, v) in headers {
+                    mutableRequest.setValue(v, forHTTPHeaderField: k)
+                }
             }
         }
 
@@ -306,9 +305,7 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
         if let responseURL = http.url ?? mutableRequest.url,
            let headerFields = http.allHeaderFields as? [String: String] {
             let received = HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: responseURL)
-            for cookie in received {
-                cookieStorage.setCookie(cookie)
-            }
+            cookieJar.store(received)
         }
 
         return (data, http)
@@ -316,9 +313,9 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
 
     // MARK: - HTML & Cookie Helpers
 
-    private static func extractCookies(from storage: HTTPCookieStorage, instituteCode: String) -> OIDCAuthResult {
+    private static func extractCookies(from jar: InMemoryCookieJar, instituteCode: String) -> OIDCAuthResult {
         let targetHost = "\(instituteCode.lowercased()).e-kreta.hu"
-        let allCookies = storage.cookies ?? []
+        let allCookies = jar.allCookies
 
         let portalCookies = allCookies
             .filter {
@@ -413,6 +410,53 @@ public final class KretaOIDCAuthenticator: KretaOIDCAuthenticating, @unchecked S
             let v = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
             return "\(k)=\(v)"
         }.joined(separator: "&")
+    }
+}
+
+private final class InMemoryCookieJar: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String: HTTPCookie] = [:]
+
+    func store(_ cookies: [HTTPCookie]) {
+        lock.lock()
+        defer { lock.unlock() }
+        for cookie in cookies {
+            let key = "\(cookie.domain.lowercased())|\(cookie.path)|\(cookie.name)"
+            storage[key] = cookie
+        }
+    }
+
+    var allCookies: [HTTPCookie] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(storage.values)
+    }
+
+    func cookies(for url: URL) -> [HTTPCookie] {
+        guard let host = url.host?.lowercased() else { return [] }
+        let path = url.path.isEmpty ? "/" : url.path
+        let isHTTPS = url.scheme?.lowercased() == "https"
+        let now = Date()
+
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.values.filter { cookie in
+            if let expires = cookie.expiresDate, expires < now {
+                return false
+            }
+            if cookie.isSecure && !isHTTPS {
+                return false
+            }
+            let domain = cookie.domain.lowercased()
+            let domainMatches: Bool
+            if domain.hasPrefix(".") {
+                let bare = String(domain.dropFirst())
+                domainMatches = host == bare || host.hasSuffix(domain)
+            } else {
+                domainMatches = host == domain || host.hasSuffix(".\(domain)")
+            }
+            return domainMatches && path.hasPrefix(cookie.path)
+        }
     }
 }
 

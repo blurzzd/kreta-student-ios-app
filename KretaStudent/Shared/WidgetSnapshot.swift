@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 #if canImport(WidgetKit)
 import WidgetKit
@@ -10,6 +11,8 @@ public enum KretaWidgetConstants {
     public static let appGroupID = "group.hu.kretastudent.app"
     public static let snapshotStorageKey = "hu.kretastudent.widget.snapshot.v1"
     public static let snapshotFilename = "kreta_widget_snapshot_v1.json"
+    public static let keychainService = "hu.kretastudent.widget.snapshot.shared"
+    public static let keychainAccount = "widget_snapshot_v1"
     public static let languageStorageKey = "hu.kretastudent.selectedLanguage"
 
     public static let timetableURL = URL(string: "kretastudent://timetable")!
@@ -17,21 +20,71 @@ public enum KretaWidgetConstants {
     public static let homeworkURL = URL(string: "kretastudent://homework")!
     public static let dashboardURL = URL(string: "kretastudent://dashboard")!
 
-    /// Dynamically discovers the actual signed App Group ID from `embedded.mobileprovision`.
-    /// When sideloaded (AltStore, SideStore, Sideloadly, Xcode free provisioning), Apple's signer
-    /// rewrites `group.hu.kretastudent.app` to `group.hu.kretastudent.app.<TEAM_ID>` (or similar).
-    /// Reading the embedded provisioning profile in both the app and widget extension ensures both
-    /// processes always open the exact same shared App Group container.
+    /// Dynamically discovers the actual signed App Group ID from `embedded.mobileprovision`
+    /// (checking both `Bundle.main` and, when running inside a `.appex` widget extension, the parent `.app` bundle).
+    /// Prefers the first candidate whose shared container URL is actually accessible on device.
     public static func resolveAppGroupID(bundle: Bundle = .main) -> String {
-        if let profileURL = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
-           let data = try? Data(contentsOf: profileURL),
-           let extracted = extractAppGroupID(fromMobileProvisionData: data) {
-            return extracted
+        let candidates = candidateAppGroupIDs(bundle: bundle)
+        for candidate in candidates {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: candidate) != nil {
+                return candidate
+            }
         }
-        return appGroupID
+        return candidates.first ?? appGroupID
     }
 
-    public static func extractAppGroupID(fromMobileProvisionData data: Data) -> String? {
+    public static func candidateAppGroupIDs(bundle: Bundle = .main) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+
+        func appendUnique(_ id: String) {
+            let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !seen.contains(trimmed) {
+                seen.insert(trimmed)
+                result.append(trimmed)
+            }
+        }
+
+        for profileData in provisioningProfileDatas(for: bundle) {
+            for id in extractAllAppGroupIDs(fromMobileProvisionData: profileData) {
+                appendUnique(id)
+            }
+        }
+        appendUnique(appGroupID)
+        return result
+    }
+
+    /// Dynamically discovers a shared Keychain Access Group from `embedded.mobileprovision`
+    /// so the app and widget extension can still share snapshots via Keychain even if a sideloader
+    /// strips or mismatches `com.apple.security.application-groups`.
+    public static func resolveKeychainAccessGroup(bundle: Bundle = .main) -> String? {
+        for profileData in provisioningProfileDatas(for: bundle) {
+            if let group = extractKeychainAccessGroup(fromMobileProvisionData: profileData) {
+                return group
+            }
+        }
+        return nil
+    }
+
+    private static func provisioningProfileDatas(for bundle: Bundle) -> [Data] {
+        var datas: [Data] = []
+        if let profileURL = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: profileURL) {
+            datas.append(data)
+        }
+        // When running inside PlugIns/KretaStudentWidgets.appex, also inspect the parent .app bundle
+        let bundleURL = bundle.bundleURL
+        if bundleURL.pathExtension.lowercased() == "appex" {
+            let parentAppURL = bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            let parentProfileURL = parentAppURL.appendingPathComponent("embedded.mobileprovision")
+            if let data = try? Data(contentsOf: parentProfileURL) {
+                datas.append(data)
+            }
+        }
+        return datas
+    }
+
+    private static func extractEntitlements(fromMobileProvisionData data: Data) -> [String: Any]? {
         guard let startMarker = "<plist".data(using: .ascii),
               let endMarker = "</plist>".data(using: .ascii),
               let startRange = data.range(of: startMarker),
@@ -41,19 +94,54 @@ public enum KretaWidgetConstants {
 
         let plistData = data[startRange.lowerBound..<endRange.upperBound]
         guard let plist = try? PropertyListSerialization.propertyList(from: Data(plistData), options: [], format: nil) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+              let entitlements = plist["Entitlements"] as? [String: Any] else {
             return nil
+        }
+        return entitlements
+    }
+
+    public static func extractAllAppGroupIDs(fromMobileProvisionData data: Data) -> [String] {
+        guard let entitlements = extractEntitlements(fromMobileProvisionData: data),
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
         }
 
         let nonEmpty = groups
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        if let preferred = nonEmpty.first(where: { $0.lowercased().contains("kretastudent") }) {
-            return preferred
+        // Put kretastudent-matching groups first while preserving all candidates
+        let preferred = nonEmpty.filter { $0.lowercased().contains("kretastudent") }
+        let others = nonEmpty.filter { !$0.lowercased().contains("kretastudent") }
+        return preferred + others
+    }
+
+    public static func extractAppGroupID(fromMobileProvisionData data: Data) -> String? {
+        extractAllAppGroupIDs(fromMobileProvisionData: data).first
+    }
+
+    public static func extractKeychainAccessGroup(fromMobileProvisionData data: Data) -> String? {
+        guard let entitlements = extractEntitlements(fromMobileProvisionData: data) else {
+            return nil
         }
-        return nonEmpty.first
+        if let groups = entitlements["keychain-access-groups"] as? [String] {
+            for raw in groups {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                if trimmed.hasSuffix(".*") {
+                    let prefix = String(trimmed.dropLast(1)) // keeps trailing dot, e.g. "TEAMID."
+                    return "\(prefix)hu.kretastudent.widget.shared"
+                }
+                return trimmed
+            }
+        }
+        // Fallback: derive from application-identifier Team ID prefix if wildcard keychain access is granted
+        if let appID = entitlements["application-identifier"] as? String,
+           let dotIdx = appID.firstIndex(of: ".") {
+            let teamPrefix = String(appID[...dotIdx]) // e.g. "ABC123XYZ9."
+            return "\(teamPrefix)hu.kretastudent.widget.shared"
+        }
+        return nil
     }
 }
 
@@ -202,9 +290,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public static func previewSample(referenceDate: Date = Date(), languageCode: String = "hu") -> WidgetSnapshot {
         let cal = WidgetScheduleResolver.budapestCalendar
         let baseDay = cal.startOfDay(for: referenceDate)
-        func at(_ hour: Int, _ minute: Int, dayOffset: Int = 0) -> Date {
-            let day = cal.date(byAdding: .day, value: dayOffset, to: baseDay) ?? baseDay
-            return cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? referenceDate
+        func offset(_ minutes: Int) -> Date {
+            referenceDate.addingTimeInterval(TimeInterval(minutes * 60))
+        }
+        func dayOffset(_ days: Int) -> Date {
+            let day = cal.date(byAdding: .day, value: days, to: baseDay) ?? baseDay
+            return cal.date(bySettingHour: 8, minute: 0, second: 0, of: day) ?? referenceDate
         }
 
         return WidgetSnapshot(
@@ -213,17 +304,17 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             languageCode: languageCode,
             overallAverage: 4.65,
             lessons: [
-                WidgetLesson(id: 1, subject: "Matematika", classroom: "204", teacherName: "Dr. Szabó Péter", periodNumber: 1, startDate: at(8, 0), endDate: at(8, 45), hasHomework: true),
-                WidgetLesson(id: 2, subject: "Informatika", classroom: "Inf-2", teacherName: "Nagy Gábor", periodNumber: 2, startDate: at(8, 55), endDate: at(9, 40)),
-                WidgetLesson(id: 3, subject: "Angol nyelv", classroom: "112", teacherName: "Tóth Eszter", periodNumber: 3, startDate: at(9, 55), endDate: at(10, 40), hasExam: true),
-                WidgetLesson(id: 4, subject: "Történelem", classroom: "305", teacherName: "Horváth László", periodNumber: 4, startDate: at(10, 50), endDate: at(11, 35))
+                WidgetLesson(id: 1, subject: "Matematika", classroom: "204", teacherName: "Dr. Szabó Péter", periodNumber: 2, startDate: offset(-15), endDate: offset(30), hasHomework: true),
+                WidgetLesson(id: 2, subject: "Informatika", classroom: "Inf-2", teacherName: "Nagy Gábor", periodNumber: 3, startDate: offset(40), endDate: offset(85)),
+                WidgetLesson(id: 3, subject: "Angol nyelv", classroom: "112", teacherName: "Tóth Eszter", periodNumber: 4, startDate: offset(100), endDate: offset(145), hasExam: true),
+                WidgetLesson(id: 4, subject: "Történelem", classroom: "305", teacherName: "Horváth László", periodNumber: 5, startDate: offset(155), endDate: offset(200))
             ],
             upcomingHomework: [
-                WidgetHomework(id: "hw1", subject: "Matematika", text: "142. oldal 4–8. feladatok", deadline: at(8, 0, dayOffset: 1)),
-                WidgetHomework(id: "hw2", subject: "Angol nyelv", text: "Unit 5 Workbook p.34", deadline: at(9, 55, dayOffset: 2))
+                WidgetHomework(id: "hw1", subject: "Matematika", text: "142. oldal 4–8. feladatok", deadline: dayOffset(1)),
+                WidgetHomework(id: "hw2", subject: "Angol nyelv", text: "Unit 5 Workbook p.34", deadline: dayOffset(2))
             ],
             upcomingExams: [
-                WidgetExam(id: "ex1", subject: "Fizika", title: "Kinematika témazáró", date: at(10, 50, dayOffset: 3))
+                WidgetExam(id: "ex1", subject: "Fizika", title: "Kinematika témazáró", date: dayOffset(3))
             ],
             recentGrades: [
                 WidgetGrade(id: 1, subject: "Matematika", badgeText: "5", numericValue: 5, weightPercent: 200, date: referenceDate),
@@ -236,14 +327,16 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - App Group Shared Persistence Store
+// MARK: - App Group + Shared Keychain Persistence Store
 
 public final class WidgetSnapshotStore: @unchecked Sendable {
     public static let shared = WidgetSnapshotStore()
 
     public let activeAppGroupID: String
+    public let activeKeychainAccessGroup: String?
     private let sharedDirectoryURL: URL?
     private let defaults: UserDefaults
+    private let useSharedKeychain: Bool
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private let reloadTimelines: () -> Void
@@ -256,15 +349,20 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
         appGroupID: String? = nil,
         sharedDirectoryURL: URL? = nil,
         defaults: UserDefaults? = nil,
+        useSharedKeychain: Bool? = nil,
         reloadTimelines: (() -> Void)? = nil
     ) {
         let resolvedGroup = appGroupID ?? KretaWidgetConstants.resolveAppGroupID()
         self.activeAppGroupID = resolvedGroup
+        let isTestIsolated = (defaults != nil)
+        self.useSharedKeychain = useSharedKeychain ?? !isTestIsolated
+        self.activeKeychainAccessGroup = self.useSharedKeychain
+            ? KretaWidgetConstants.resolveKeychainAccessGroup()
+            : nil
 
         if let sharedDirectoryURL {
             self.sharedDirectoryURL = sharedDirectoryURL
-        } else if defaults != nil {
-            // Isolated unit-test mode when caller injects a custom UserDefaults suite
+        } else if isTestIsolated {
             self.sharedDirectoryURL = nil
         } else {
             self.sharedDirectoryURL = FileManager.default.containerURL(
@@ -287,17 +385,24 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
     }
 
     public func load() -> WidgetSnapshot? {
-        // Prefer file-backed snapshot in the shared App Group container to avoid cfprefsd
-        // cross-process caching delays between the main app and the WidgetKit extension.
+        // 1. Prefer file-backed snapshot in the shared App Group container (no cfprefsd lag)
         if let fileURL = snapshotFileURL,
            let fileData = try? Data(contentsOf: fileURL),
            let decoded = try? decoder.decode(WidgetSnapshot.self, from: fileData) {
             return decoded
         }
-        guard let data = defaults.data(forKey: KretaWidgetConstants.snapshotStorageKey) else {
-            return nil
+        // 2. Shared App Group UserDefaults
+        if let data = defaults.data(forKey: KretaWidgetConstants.snapshotStorageKey),
+           let decoded = try? decoder.decode(WidgetSnapshot.self, from: data) {
+            return decoded
         }
-        return try? decoder.decode(WidgetSnapshot.self, from: data)
+        // 3. Shared Keychain Access Group fallback (works across app & widget even if sideloader strips App Groups!)
+        if useSharedKeychain,
+           let kcData = loadFromSharedKeychain(),
+           let decoded = try? decoder.decode(WidgetSnapshot.self, from: kcData) {
+            return decoded
+        }
+        return nil
     }
 
     public func save(_ snapshot: WidgetSnapshot) {
@@ -310,6 +415,9 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
             try? data.write(to: fileURL, options: [.atomic])
         }
         defaults.set(data, forKey: KretaWidgetConstants.snapshotStorageKey)
+        if useSharedKeychain {
+            saveToSharedKeychain(data)
+        }
         reloadTimelines()
     }
 
@@ -336,6 +444,9 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
             try? FileManager.default.removeItem(at: fileURL)
         }
         defaults.removeObject(forKey: KretaWidgetConstants.snapshotStorageKey)
+        if useSharedKeychain {
+            deleteFromSharedKeychain()
+        }
         reloadTimelines()
     }
 
@@ -357,6 +468,78 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
 
     private var snapshotFileURL: URL? {
         sharedDirectoryURL?.appendingPathComponent(KretaWidgetConstants.snapshotFilename, isDirectory: false)
+    }
+
+    // MARK: - Shared Keychain Fallback Helpers
+
+    private func keychainBaseQuery() -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: KretaWidgetConstants.keychainService,
+            kSecAttrAccount as String: KretaWidgetConstants.keychainAccount
+        ]
+        if let accessGroup = activeKeychainAccessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return query
+    }
+
+    private func saveToSharedKeychain(_ data: Data) {
+        deleteFromSharedKeychain()
+        var query = keychainBaseQuery()
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = SecItemAdd(query as CFDictionary, nil)
+        // If explicit accessGroup failed (e.g. signer didn't include that specific group), retry default team group
+        if status != errSecSuccess && activeKeychainAccessGroup != nil {
+            var fallback: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: KretaWidgetConstants.keychainService,
+                kSecAttrAccount as String: KretaWidgetConstants.keychainAccount,
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+            ]
+            SecItemDelete(fallback as CFDictionary)
+            SecItemAdd(fallback as CFDictionary, nil)
+        }
+    }
+
+    private func loadFromSharedKeychain() -> Data? {
+        var query = keychainBaseQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data {
+            return data
+        }
+        if activeKeychainAccessGroup != nil {
+            let fallback: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: KretaWidgetConstants.keychainService,
+                kSecAttrAccount as String: KretaWidgetConstants.keychainAccount,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var fbResult: AnyObject?
+            if SecItemCopyMatching(fallback as CFDictionary, &fbResult) == errSecSuccess,
+               let data = fbResult as? Data {
+                return data
+            }
+        }
+        return nil
+    }
+
+    private func deleteFromSharedKeychain() {
+        SecItemDelete(keychainBaseQuery() as CFDictionary)
+        if activeKeychainAccessGroup != nil {
+            let fallback: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: KretaWidgetConstants.keychainService,
+                kSecAttrAccount as String: KretaWidgetConstants.keychainAccount
+            ]
+            SecItemDelete(fallback as CFDictionary)
+        }
     }
 }
 

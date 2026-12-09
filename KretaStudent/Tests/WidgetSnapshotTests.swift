@@ -109,6 +109,56 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(extracted, "group.hu.kretastudent.app.ABC123XYZ9")
     }
 
+    func testExtractsSharedKeychainAccessGroupFromMobileProvision() {
+        let wildcardXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Entitlements</key>
+            <dict>
+                <key>keychain-access-groups</key>
+                <array>
+                    <string>TEAM999888.*</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        let resolvedWildcard = KretaWidgetConstants.extractKeychainAccessGroup(
+            fromMobileProvisionData: wildcardXML.data(using: .utf8)!
+        )
+        XCTAssertEqual(resolvedWildcard, "TEAM999888.hu.kretastudent.widget.shared")
+
+        let explicitXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0">
+        <dict>
+            <key>Entitlements</key>
+            <dict>
+                <key>keychain-access-groups</key>
+                <array>
+                    <string>TEAM999888.hu.kretastudent.widget.shared</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        let resolvedExplicit = KretaWidgetConstants.extractKeychainAccessGroup(
+            fromMobileProvisionData: explicitXML.data(using: .utf8)!
+        )
+        XCTAssertEqual(resolvedExplicit, "TEAM999888.hu.kretastudent.widget.shared")
+    }
+
+    func testPreviewSampleHasLiveLessonAtAnyTimeOfDay() {
+        let afternoon = WidgetScheduleResolver.budapestCalendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 9, hour: 16, minute: 0)
+        )!
+        let sample = WidgetSnapshot.previewSample(referenceDate: afternoon, languageCode: "en")
+        XCTAssertNotNil(WidgetScheduleResolver.currentLesson(in: sample.lessons, at: afternoon))
+        XCTAssertNotNil(WidgetScheduleResolver.nextLesson(in: sample.lessons, at: afternoon))
+    }
+
     func testFileBackedSharedContainerRoundtripAndClear() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("KretaWidgetFileTest-\(UUID().uuidString)", isDirectory: true)

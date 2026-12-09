@@ -40,6 +40,7 @@ public final class GradesViewModel: ObservableObject {
             if !cachedMap.isEmpty {
                 self.evaluationsBySubject = cachedMap
             }
+            syncGradesToWidgets()
         }
 
         do {
@@ -59,6 +60,7 @@ public final class GradesViewModel: ObservableObject {
                 }
             }
             self.evaluationsBySubject = mergedMap
+            syncGradesToWidgets()
         } catch let kErr as KretaError {
             if kErr != .cancelled && self.subjects.isEmpty {
                 self.error = kErr
@@ -80,6 +82,28 @@ public final class GradesViewModel: ObservableObject {
             .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         allEvaluations = sorted
         overallTrend = GradeCalculator.cumulativeTrend(for: sorted)
+    }
+
+    private func syncGradesToWidgets() {
+        guard overallAverage != nil || !allEvaluations.isEmpty else { return }
+        let recent = allEvaluations.prefix(4).map { g in
+            WidgetGrade(
+                id: g.id,
+                subject: g.subjectName ?? "",
+                badgeText: g.shortBadgeText,
+                numericValue: g.numericGrade,
+                weightPercent: g.weightPercent,
+                date: g.date
+            )
+        }
+        WidgetSnapshotStore.shared.mutate { snap in
+            if let avg = overallAverage {
+                snap.overallAverage = avg
+            }
+            if !recent.isEmpty {
+                snap.recentGrades = recent
+            }
+        }
     }
 
     private func fetchEvaluationsConcurrently(

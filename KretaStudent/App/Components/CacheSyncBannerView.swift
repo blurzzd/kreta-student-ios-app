@@ -12,7 +12,17 @@ public struct CacheSyncBannerView: View {
 
     public var body: some View {
         if appState.session?.isDemo == false {
-            if appState.isRefreshingCache {
+            if appState.isAutoReauthenticating {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(l10n.t("cache.banner.autoReauthenticating"))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                }
+                .surfaceCard(cornerRadius: 15, padding: 12, tint: .accentColor)
+            } else if appState.isRefreshingCache {
                 HStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.small)

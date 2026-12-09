@@ -146,6 +146,35 @@ public struct SettingsView: View {
                                 )
                             }
 
+                            if appState.hasSavedAutoLogin && !session.isDemo {
+                                Divider()
+
+                                HStack(spacing: 10) {
+                                    Image(systemName: "key.fill")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.green)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(l10n.t("settings.autoLoginTitle"))
+                                            .font(.subheadline.weight(.semibold))
+                                        Text(l10n.t("settings.autoLoginActive"))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        Haptics.impact(.light)
+                                        appState.clearSavedCredentials()
+                                    } label: {
+                                        Text(l10n.t("settings.forgetPassword"))
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .foregroundStyle(.orange)
+                                            .background(Color.orange.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                            }
+
                             Divider()
 
                             Button(role: .destructive) {

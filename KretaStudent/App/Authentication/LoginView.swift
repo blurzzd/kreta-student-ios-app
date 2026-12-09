@@ -9,6 +9,11 @@ public struct LoginView: View {
     @State private var isSearching = false
     @State private var searchError: String?
     @State private var selectedInstitute: InstituteItem?
+    @State private var username: String = ""
+    @State private var password: String = ""
+    @State private var rememberForAutoLogin: Bool = true
+    @State private var isSigningIn: Bool = false
+    @State private var authError: String?
     @State private var showWebLogin = false
     @State private var searchTask: Task<Void, Never>?
 
@@ -19,8 +24,8 @@ public struct LoginView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 26) {
                     // Top Quick Language Bar
-                    HStack {
-                        StatusPill(l10n.t("login.secureBadge"), tint: .secondary, icon: "lock.shield.fill")
+                    HStack(spacing: 8) {
+                        StatusPill(l10n.t("login.experimentalBadge"), tint: .orange, icon: "flask.fill")
                         Spacer()
                         Menu {
                             ForEach(AppLanguage.allCases) { lang in
@@ -133,24 +138,95 @@ public struct LoginView: View {
                             .padding(12)
                             .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
+                            // Native Student Credential Login (Keychain Auto-Refresh)
+                            VStack(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "person.fill")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 20)
+                                    TextField(l10n.t("login.usernamePlaceholder"), text: $username)
+                                        .textContentType(.username)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                                HStack(spacing: 10) {
+                                    Image(systemName: "key.fill")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 20)
+                                    SecureField(l10n.t("login.passwordPlaceholder"), text: $password)
+                                        .textContentType(.password)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                                Toggle(isOn: $rememberForAutoLogin) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(l10n.t("login.rememberAutoLogin"))
+                                            .font(.subheadline.weight(.medium))
+                                        Text(l10n.t("login.rememberAutoLoginHint"))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .tint(Color.accentColor)
+                                .padding(.top, 2)
+                            }
+
+                            if let authError {
+                                ErrorBannerView(message: authError, onRetry: nil)
+                            }
+
                             Button {
                                 Haptics.impact(.medium)
-                                showWebLogin = true
+                                Task { await performNativeSignIn(for: selected) }
                             } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "person.badge.key.fill")
-                                    Text(l10n.t("login.signInOfficial"))
+                                    if isSigningIn {
+                                        ProgressView()
+                                            .tint(.white)
+                                    } else {
+                                        Image(systemName: "person.badge.key.fill")
+                                    }
+                                    Text(isSigningIn ? l10n.t("login.signingIn") : l10n.t("login.signInButton"))
                                         .fontWeight(.semibold)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
                                 .foregroundStyle(.white)
-                                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                .shadow(color: Color.accentColor.opacity(0.28), radius: 10, x: 0, y: 5)
+                                .background(
+                                    (username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty || isSigningIn)
+                                        ? Color.accentColor.opacity(0.45)
+                                        : Color.accentColor,
+                                    in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                )
                             }
                             .buttonStyle(SpringCardButtonStyle())
+                            .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty || isSigningIn)
 
-                            Text(l10n.t("login.signInHint"))
+                            Button {
+                                Haptics.selection()
+                                showWebLogin = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "safari")
+                                        .font(.caption.weight(.semibold))
+                                    Text(l10n.t("login.signInWebFallback"))
+                                        .font(.footnote.weight(.semibold))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .foregroundStyle(Color.accentColor)
+                                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(SpringCardButtonStyle())
+                            .disabled(isSigningIn)
+
+                            Text(l10n.t("login.keychainHint"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
@@ -273,6 +349,36 @@ public struct LoginView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func performNativeSignIn(for institute: InstituteItem) async {
+        authError = nil
+        isSigningIn = true
+        defer { isSigningIn = false }
+
+        do {
+            try await appState.signInWithCredentials(
+                institute: institute,
+                username: username,
+                password: password,
+                rememberForAutoLogin: rememberForAutoLogin
+            )
+            Haptics.success()
+        } catch let err as OIDCAuthError {
+            switch err {
+            case .invalidCredentials:
+                authError = l10n.t("login.error.invalidCredentials")
+            case .requiresInteractiveWebLogin:
+                authError = l10n.t("login.error.webRequired")
+                showWebLogin = true
+            case .networkFailure:
+                authError = l10n.t("error.network")
+            case .unexpectedResponse:
+                authError = l10n.t("login.error.webRequired")
+            }
+        } catch {
+            authError = l10n.t("error.network")
         }
     }
 

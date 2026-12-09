@@ -71,11 +71,16 @@ public final class AppState: ObservableObject {
                     self.hasSavedAutoLogin = true
                 }
                 let code = restored.instituteCode
+                let restoredProvider = self.activeProvider
+                let instName = restored.instituteName
                 Task { [weak self] in
                     guard let self else { return }
                     let syncedAt = await self.persistentCache.lastSyncedAt(for: code)
                     if self.session?.instituteCode == code {
                         self.lastCacheSyncDate = syncedAt
+                        if let provider = restoredProvider {
+                            await self.hydrateWidgetSnapshotFromCache(using: provider, instituteName: instName)
+                        }
                     }
                 }
             }
@@ -473,6 +478,62 @@ public final class AppState: ObservableObject {
         self.activeProvider = buildProvider(for: session)
         if let data = try? JSONEncoder().encode(session) {
             try? secureStore.save(data, forKey: Self.sessionKey)
+        }
+    }
+
+    private func hydrateWidgetSnapshotFromCache(using provider: any KretaDataProvider, instituteName: String) async {
+        let now = Date()
+        let monday = KretaDateParser.mondayOfWeek(containing: now)
+        let cal = KretaDateParser.budapestCalendar
+        let friday = cal.date(byAdding: .day, value: 5, to: monday) ?? now
+        let nextMonday = cal.date(byAdding: .weekOfYear, value: 1, to: monday) ?? monday
+        let nextFriday = cal.date(byAdding: .day, value: 5, to: nextMonday) ?? nextMonday
+
+        let profile = await provider.cachedProfile()
+        let currentWeek = await provider.cachedTimetable(start: monday, end: friday) ?? []
+        let nextWeek = await provider.cachedTimetable(start: nextMonday, end: nextFriday) ?? []
+        let subjects = await provider.cachedSubjectSummaries()
+        let hw = await provider.cachedHomework()
+        let exams = await provider.cachedAnnouncedExams()
+
+        let mappedLessons: [WidgetLesson] = (currentWeek + nextWeek).compactMap { lesson in
+            guard let start = lesson.startDate, let end = lesson.endDate else { return nil }
+            return WidgetLesson(
+                id: lesson.id,
+                subject: lesson.displaySubject,
+                classroom: lesson.classroom,
+                teacherName: lesson.teacherName,
+                periodNumber: lesson.periodNumber,
+                startDate: start,
+                endDate: end,
+                isCancelled: lesson.state == .cancelled,
+                isSubstituted: lesson.isSubstituted,
+                hasExam: lesson.hasAnnouncedExam,
+                hasHomework: lesson.hasHomework
+            )
+        }
+
+        guard profile != nil || !mappedLessons.isEmpty || subjects != nil else { return }
+
+        let fullName = profile?.displayName ?? ""
+        let parts = fullName.split(separator: " ")
+        let firstName = parts.count >= 2 ? String(parts.last ?? "") : fullName
+        let avg = subjects.flatMap { GradeCalculator.overallAverage(for: $0) }
+        let hwItems = (hw ?? []).prefix(5).map {
+            WidgetHomework(id: $0.id, subject: $0.subjectName, text: $0.text, deadline: $0.deadline)
+        }
+        let examItems = (exams ?? []).prefix(4).map {
+            WidgetExam(id: $0.id, subject: $0.subjectName, title: $0.title ?? $0.modeName ?? $0.subjectName, date: $0.examDate)
+        }
+
+        WidgetSnapshotStore.shared.mutate { snap in
+            if !firstName.isEmpty { snap.studentFirstName = firstName }
+            snap.instituteName = instituteName
+            if let avg { snap.overallAverage = avg }
+            if !mappedLessons.isEmpty { snap.lessons = mappedLessons }
+            if hw != nil { snap.upcomingHomework = hwItems }
+            if exams != nil { snap.upcomingExams = examItems }
+            snap.isDemoMode = false
         }
     }
 

@@ -58,6 +58,7 @@ public final class TimetableViewModel: ObservableObject {
         do {
             self.lessons = try await provider.loadTimetable(start: selectedWeekStart, end: end)
             self.displayedWeekKey = targetKey
+            syncCurrentWeekToWidgetsIfNeeded()
         } catch let kErr as KretaError {
             if kErr != .cancelled && self.lessons.isEmpty {
                 self.error = kErr
@@ -92,5 +93,30 @@ public final class TimetableViewModel: ObservableObject {
             grouped[key, default: []].append(lesson)
         }
         lessonsByDayKey = grouped
+    }
+
+    private func syncCurrentWeekToWidgetsIfNeeded() {
+        let currentWeekMonday = KretaDateParser.mondayOfWeek(containing: Date())
+        guard KretaDateParser.isSameDay(selectedWeekStart, currentWeekMonday), !lessons.isEmpty else { return }
+        let mapped: [WidgetLesson] = lessons.compactMap { lesson in
+            guard let start = lesson.startDate, let end = lesson.endDate else { return nil }
+            return WidgetLesson(
+                id: lesson.id,
+                subject: lesson.displaySubject,
+                classroom: lesson.classroom,
+                teacherName: lesson.teacherName,
+                periodNumber: lesson.periodNumber,
+                startDate: start,
+                endDate: end,
+                isCancelled: lesson.state == .cancelled,
+                isSubstituted: lesson.isSubstituted,
+                hasExam: lesson.hasAnnouncedExam,
+                hasHomework: lesson.hasHomework
+            )
+        }
+        guard !mapped.isEmpty else { return }
+        WidgetSnapshotStore.shared.mutate { snap in
+            snap.lessons = mapped
+        }
     }
 }

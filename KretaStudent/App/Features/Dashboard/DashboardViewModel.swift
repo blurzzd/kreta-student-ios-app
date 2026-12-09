@@ -99,7 +99,9 @@ public final class DashboardViewModel: ObservableObject {
         if let cachedProf = await provider.cachedProfile() {
             self.profile = cachedProf
         }
+        var cachedWeekLessons: [TimetableLesson] = []
         if let cachedWeek = await provider.cachedTimetable(start: monday, end: friday) {
+            cachedWeekLessons = cachedWeek
             self.todayLessons = Self.selectSpotlightDayLessons(from: cachedWeek, now: now)
         }
         if let cachedHW = await provider.cachedHomework() {
@@ -129,6 +131,10 @@ public final class DashboardViewModel: ObservableObject {
         }
         if let cachedNotes = await provider.cachedTeacherNotes() {
             self.notes = cachedNotes
+        }
+
+        if self.profile != nil || !cachedWeekLessons.isEmpty || self.overallAverage != nil {
+            syncToWidgets(weekLessons: cachedWeekLessons)
         }
     }
 

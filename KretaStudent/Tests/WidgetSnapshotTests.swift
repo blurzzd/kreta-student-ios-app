@@ -83,4 +83,63 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetCopy.countdownBadge("hu", days: 1), "Holnap")
         XCTAssertEqual(WidgetCopy.countdownBadge("en", days: 1), "Tomorrow")
     }
+
+    func testExtractsRewrittenSideloadAppGroupFromMobileProvision() {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Entitlements</key>
+            <dict>
+                <key>com.apple.security.application-groups</key>
+                <array>
+                    <string>group.hu.kretastudent.app.ABC123XYZ9</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        // Wrap in simulated binary CMS header/trailer bytes like a real embedded.mobileprovision
+        var raw = Data([0x30, 0x82, 0x05, 0x01, 0x00, 0xFF])
+        raw.append(xml.data(using: .utf8)!)
+        raw.append(Data([0x31, 0x00, 0xAA, 0xBB]))
+
+        let extracted = KretaWidgetConstants.extractAppGroupID(fromMobileProvisionData: raw)
+        XCTAssertEqual(extracted, "group.hu.kretastudent.app.ABC123XYZ9")
+    }
+
+    func testFileBackedSharedContainerRoundtripAndClear() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("KretaWidgetFileTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeWriter = WidgetSnapshotStore(
+            appGroupID: "group.hu.kretastudent.app.TESTTEAM",
+            sharedDirectoryURL: tempDir,
+            defaults: defaults,
+            reloadTimelines: {}
+        )
+        let sample = WidgetSnapshot.previewSample(languageCode: "en")
+        storeWriter.save(sample)
+
+        // Separate reader with a fresh empty UserDefaults suite proves it reads from the shared file
+        let readerSuite = "hu.kretastudent.tests.widgets.reader.\(UUID().uuidString)"
+        let readerDefaults = UserDefaults(suiteName: readerSuite)!
+        defer { readerDefaults.removePersistentDomain(forName: readerSuite) }
+
+        let storeReader = WidgetSnapshotStore(
+            appGroupID: "group.hu.kretastudent.app.TESTTEAM",
+            sharedDirectoryURL: tempDir,
+            defaults: readerDefaults,
+            reloadTimelines: {}
+        )
+        let loaded = storeReader.load()
+        XCTAssertEqual(loaded?.studentFirstName, "Anna")
+        XCTAssertEqual(loaded?.languageCode, "en")
+        XCTAssertTrue(storeReader.isSharedAppGroupActive)
+
+        storeWriter.clear()
+        XCTAssertNil(storeReader.load())
+    }
 }

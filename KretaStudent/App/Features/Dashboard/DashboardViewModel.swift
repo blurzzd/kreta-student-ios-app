@@ -77,6 +77,8 @@ public final class DashboardViewModel: ObservableObject {
             let absences = (try? await absencesTask) ?? []
             self.attendanceSummary = AttendanceSummary(items: absences)
             self.notes = (try? await notesTask) ?? []
+
+            syncToWidgets(weekLessons: weekLessons)
         } catch let kErr as KretaError {
             if kErr != .cancelled && self.profile == nil {
                 self.error = kErr
@@ -127,6 +129,60 @@ public final class DashboardViewModel: ObservableObject {
         }
         if let cachedNotes = await provider.cachedTeacherNotes() {
             self.notes = cachedNotes
+        }
+    }
+
+    private func syncToWidgets(weekLessons: [TimetableLesson]) {
+        let mappedLessons: [WidgetLesson] = weekLessons.compactMap { lesson in
+            guard let start = lesson.startDate, let end = lesson.endDate else { return nil }
+            return WidgetLesson(
+                id: lesson.id,
+                subject: lesson.displaySubject,
+                classroom: lesson.classroom,
+                teacherName: lesson.teacherName,
+                periodNumber: lesson.periodNumber,
+                startDate: start,
+                endDate: end,
+                isCancelled: lesson.state == .cancelled,
+                isSubstituted: lesson.isSubstituted,
+                hasExam: lesson.hasAnnouncedExam,
+                hasHomework: lesson.hasHomework
+            )
+        }
+        let mappedHW: [WidgetHomework] = upcomingHomework.prefix(5).map { hw in
+            WidgetHomework(id: hw.id, subject: hw.subjectName, text: hw.text, deadline: hw.deadline)
+        }
+        let mappedExams: [WidgetExam] = upcomingExams.prefix(4).map { exam in
+            WidgetExam(
+                id: exam.id,
+                subject: exam.subjectName,
+                title: exam.title ?? exam.modeName ?? exam.subjectName,
+                date: exam.examDate
+            )
+        }
+        let mappedGrades: [WidgetGrade] = recentGrades.prefix(4).map { g in
+            WidgetGrade(
+                id: g.id,
+                subject: g.subjectName ?? "",
+                badgeText: g.shortBadgeText,
+                numericValue: g.numericGrade,
+                weightPercent: g.weightPercent,
+                date: g.date
+            )
+        }
+        let fullName = profile?.displayName ?? ""
+        let parts = fullName.split(separator: " ")
+        let firstName = parts.count >= 2 ? String(parts.last ?? "") : fullName
+
+        WidgetSnapshotStore.shared.mutate { snap in
+            if !firstName.isEmpty { snap.studentFirstName = firstName }
+            if let inst = profile?.institutionName, !inst.isEmpty { snap.instituteName = inst }
+            snap.overallAverage = overallAverage
+            if !mappedLessons.isEmpty { snap.lessons = mappedLessons }
+            snap.upcomingHomework = mappedHW
+            snap.upcomingExams = mappedExams
+            if !mappedGrades.isEmpty { snap.recentGrades = mappedGrades }
+            snap.isDemoMode = profile?.isDemoMode ?? false
         }
     }
 

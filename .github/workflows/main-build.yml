@@ -93,8 +93,19 @@ jobs:
           mkdir -p dist/Payload
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/KretaStudent.app"
           test -d "$APP_PATH"
-          cp -R "$APP_PATH" dist/KretaStudent.app
           cp -R "$APP_PATH" dist/Payload/KretaStudent.app
+
+          # Embed App Group entitlements via ad-hoc signature (no Apple Developer cert required)
+          # so sideloaders (AltStore, SideStore, Sideloadly, Feather, TrollStore) detect and preserve
+          # com.apple.security.application-groups on both KretaStudent.app and KretaStudentWidgets.appex.
+          codesign --force --sign - --entitlements Widgets/KretaStudentWidgets.entitlements "dist/Payload/KretaStudent.app/PlugIns/KretaStudentWidgets.appex"
+          codesign --force --sign - --entitlements App/Resources/KretaStudent.entitlements "dist/Payload/KretaStudent.app"
+          echo "=== Verified Widget Extension Entitlements ==="
+          codesign -d --entitlements :- "dist/Payload/KretaStudent.app/PlugIns/KretaStudentWidgets.appex"
+          echo "=== Verified Main App Entitlements ==="
+          codesign -d --entitlements :- "dist/Payload/KretaStudent.app"
+
+          cp -R dist/Payload/KretaStudent.app dist/KretaStudent.app
           (cd dist && zip -r -q KretaStudent-unsigned.ipa Payload)
           (cd dist && zip -r -q KretaStudent-unsigned.app.zip KretaStudent.app)
           rm -rf dist/Payload dist/KretaStudent.app

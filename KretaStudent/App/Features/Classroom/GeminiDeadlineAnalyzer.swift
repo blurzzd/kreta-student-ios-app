@@ -4,6 +4,7 @@ public enum GeminiAnalyzerError: Error, Equatable, Sendable {
     case missingApiKey
     case invalidApiKey
     case rateLimited
+    case cancelled
     case serverError(String)
     case networkFailure(String)
     case invalidResponse
@@ -40,8 +41,8 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
             self.session = session
         } else {
             let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = 35
-            config.timeoutIntervalForResource = 65
+            config.timeoutIntervalForRequest = 90
+            config.timeoutIntervalForResource = 120
             self.session = URLSession(configuration: config)
         }
     }
@@ -103,6 +104,7 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
 
             let generationConfig: [String: Any] = [
                 "temperature": 0.2,
+                "maxOutputTokens": 2048,
                 "responseMimeType": "application/json",
                 "responseSchema": responseSchema
             ]
@@ -128,6 +130,10 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
             let response: URLResponse
             do {
                 (data, response) = try await session.data(for: request)
+            } catch is CancellationError {
+                throw GeminiAnalyzerError.cancelled
+            } catch let urlErr as URLError where urlErr.code == .cancelled {
+                throw GeminiAnalyzerError.cancelled
             } catch {
                 throw GeminiAnalyzerError.networkFailure(error.localizedDescription)
             }

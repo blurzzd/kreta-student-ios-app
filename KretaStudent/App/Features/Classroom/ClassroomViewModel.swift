@@ -165,7 +165,10 @@ public final class ClassroomViewModel: ObservableObject {
             self.isConnected = true
 
             if let lang = autoAnalyzeLanguage, saved.hasGeminiApiKey, !result.assignments.isEmpty {
-                await analyzeDeadlines(language: lang)
+                // Run in an independent Task so SwiftUI .refreshable teardown doesn't cancel Gemini mid-flight
+                Task { [weak self] in
+                    await self?.analyzeDeadlines(language: lang)
+                }
             }
         } catch let err as GoogleClassroomError {
             // Single silent refresh + retry on HTTP 401 if we have a refresh token and haven't retried yet
@@ -216,7 +219,11 @@ public final class ClassroomViewModel: ObservableObject {
                 now: Date()
             )
         } catch let err as GeminiAnalyzerError {
-            self.geminiError = err
+            if err != .cancelled {
+                self.geminiError = err
+            }
+        } catch is CancellationError {
+            return
         } catch {
             self.geminiError = .networkFailure(error.localizedDescription)
         }

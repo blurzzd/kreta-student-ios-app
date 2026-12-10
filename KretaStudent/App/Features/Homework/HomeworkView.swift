@@ -106,6 +106,23 @@ public struct HomeworkView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(l10n.t("homework.title"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ClassroomView()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "graduationcap.circle.fill")
+                            Text("Classroom")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(.green)
+                        .background(Color.green.opacity(0.12), in: Capsule())
+                    }
+                }
+            }
             .refreshable {
                 await viewModel.load(using: appState.dataProvider)
             }

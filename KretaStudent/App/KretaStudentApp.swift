@@ -147,6 +147,13 @@ private struct MoreHubView: View {
                             tint: .purple,
                             title: l10n.t("more.announcements")
                         )
+                        Divider().padding(.leading, 56)
+                        hubRow(
+                            destination: ClassroomView(),
+                            icon: "graduationcap.circle.fill",
+                            tint: .green,
+                            title: l10n.t("classroom.title")
+                        )
                     }
                     .surfaceCard(padding: 4)
 

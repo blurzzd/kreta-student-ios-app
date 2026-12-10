@@ -25,10 +25,15 @@ public protocol GeminiDeadlineAnalyzing: Sendable {
 /// Passes the API key via `x-goog-api-key` header (never in URLs or logs).
 public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked Sendable {
     private let session: URLSession
-    private static let modelEndpoints: [URL] = [
-        URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!,
-        URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")!
+    private static let defaultModels: [String] = [
+        "gemini-3.8-flash",
+        "gemini-2.5-flash"
     ]
+
+    private static func endpointURL(for model: String) -> URL {
+        let clean = model.hasPrefix("models/") ? String(model.dropFirst(7)) : model
+        return URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(clean):generateContent")!
+    }
 
     public init(session: URLSession? = nil) {
         if let session {
@@ -88,17 +93,19 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         ]
 
         var lastError: GeminiAnalyzerError = .invalidResponse
+        var candidateModels = Self.defaultModels
+        var triedDynamicDiscovery = false
+        var idx = 0
 
-        for (index, endpointURL) in Self.modelEndpoints.enumerated() {
-            var generationConfig: [String: Any] = [
+        while idx < candidateModels.count {
+            let modelName = candidateModels[idx]
+            idx += 1
+
+            let generationConfig: [String: Any] = [
                 "temperature": 0.2,
                 "responseMimeType": "application/json",
                 "responseSchema": responseSchema
             ]
-            // Disable thinking tokens on 2.5-flash so response is fast, clean JSON without thought parts
-            if endpointURL.absoluteString.contains("gemini-2.5") {
-                generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
-            }
 
             let payload: [String: Any] = [
                 "contents": [
@@ -111,7 +118,7 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
                 "generationConfig": generationConfig
             ]
 
-            var request = URLRequest(url: endpointURL)
+            var request = URLRequest(url: Self.endpointURL(for: modelName))
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(trimmedKey, forHTTPHeaderField: "x-goog-api-key")
@@ -136,26 +143,56 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
                 throw GeminiAnalyzerError.rateLimited
             }
 
-            // If primary model returns 404/503 (unavailable/overloaded) or 400 on thinkingConfig, try fallback model
             if !(200...299).contains(http.statusCode) {
                 let apiMsg = Self.extractAPIErrorMessage(from: data)
                 if http.statusCode == 400 && (apiMsg?.lowercased().contains("api key") == true || apiMsg?.lowercased().contains("api_key") == true) {
                     throw GeminiAnalyzerError.invalidApiKey
                 }
-                if index + 1 < Self.modelEndpoints.count && (http.statusCode == 404 || http.statusCode == 503 || http.statusCode == 400) {
-                    lastError = apiMsg.map { .serverError($0) } ?? .serverError("HTTP \(http.statusCode)")
-                    continue
+                lastError = apiMsg.map { .serverError($0) } ?? .serverError("HTTP \(http.statusCode)")
+
+                // If hardcoded models returned 404/503, try discovering an active flash model once
+                if idx >= candidateModels.count && !triedDynamicDiscovery && (http.statusCode == 404 || http.statusCode == 503) {
+                    triedDynamicDiscovery = true
+                    if let discovered = await discoverAvailableFlashModel(apiKey: trimmedKey),
+                       !candidateModels.contains(discovered) {
+                        candidateModels.append(discovered)
+                    }
                 }
-                if let apiMsg {
-                    throw GeminiAnalyzerError.serverError(apiMsg)
-                }
-                throw GeminiAnalyzerError.serverError("HTTP \(http.statusCode)")
+                continue
             }
 
             return try Self.decodeAnalysisResponse(from: data, now: now)
         }
 
         throw lastError
+    }
+
+    private func discoverAvailableFlashModel(apiKey: String) async -> String? {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        guard let (data, resp) = try? await session.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let list = try? JSONDecoder().decode(ModelListResponse.self, from: data) else {
+            return nil
+        }
+        let flashModels = (list.models ?? []).filter { m in
+            let name = m.name.lowercased()
+            let supportsGen = m.supportedGenerationMethods?.contains("generateContent") ?? false
+            return supportsGen && name.contains("gemini") && name.contains("flash") && !name.contains("lite")
+        }
+        // Pick the highest versioned flash model name
+        return flashModels.map(\.name).sorted(by: >).first
+    }
+
+    private struct ModelListResponse: Decodable {
+        let models: [ModelItem]?
+        struct ModelItem: Decodable {
+            let name: String
+            let supportedGenerationMethods: [String]?
+        }
     }
 
     static func decodeAnalysisResponse(from data: Data, now: Date) throws -> ClassroomDeadlineAnalysis {

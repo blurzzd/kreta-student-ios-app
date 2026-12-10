@@ -606,7 +606,7 @@ public struct ClassroomView: View {
         switch err {
         case .missingApiKey, .invalidApiKey: return l10n.t("classroom.ai.error.invalidKey")
         case .rateLimited: return l10n.t("classroom.ai.error.rateLimited")
-        case .serverError(let msg): return l10n.t("error.server", msg)
+        case .serverError(let msg): return "Gemini: \(msg)"
         case .networkFailure: return l10n.t("error.network")
         case .invalidResponse: return l10n.t("error.decoding")
         }

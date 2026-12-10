@@ -5,20 +5,33 @@ public struct ClassroomView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var viewModel = ClassroomViewModel()
     @State private var showKeySetup: Bool = false
+    @State private var showClientIdGuide: Bool = false
+    @State private var showManualTokenFallback: Bool = false
 
     public init() {}
 
     public var body: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: AppTheme.sectionSpacing) {
-                // Header Status & Key Configuration Card
+                // Header Status & OAuth Configuration Card
                 if !viewModel.isConnected || showKeySetup {
                     credentialsSetupCard
                 } else {
                     connectedSummaryCard
                 }
 
-                // Classroom Error Banner
+                // OAuth Error Banner
+                if let oErr = viewModel.oauthError {
+                    ErrorBannerView(message: oauthErrorMessage(oErr)) {
+                        if oErr == .refreshTokenExpired || oErr == .invalidClientId {
+                            withAnimation { showKeySetup = true }
+                        } else {
+                            Task { await viewModel.signInWithGoogle(language: l10n.language) }
+                        }
+                    }
+                }
+
+                // Classroom API Error Banner
                 if let err = viewModel.classroomError {
                     ErrorBannerView(message: classroomErrorMessage(err)) {
                         Task { await viewModel.syncClassroom(autoAnalyzeLanguage: viewModel.hasGeminiKey ? l10n.language : nil) }
@@ -64,7 +77,7 @@ public struct ClassroomView: View {
         }
     }
 
-    // MARK: - Setup & Keychain Configuration Card
+    // MARK: - Setup & Keychain OAuth Configuration Card
 
     private var credentialsSetupCard: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -81,24 +94,77 @@ public struct ClassroomView: View {
                 }
             }
 
+            // 1. User-Supplied Google Cloud iOS Client ID
             VStack(alignment: .leading, spacing: 6) {
-                Text(l10n.t("classroom.setup.classroomKeyLabel").uppercased())
+                Text(l10n.t("classroom.setup.clientIdLabel").uppercased())
                     .font(.caption2.weight(.bold))
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
 
-                SecureField(l10n.t("classroom.setup.classroomKeyPlaceholder"), text: $viewModel.classroomCredentialInput)
+                TextField(l10n.t("classroom.setup.clientIdPlaceholder"), text: $viewModel.googleClientIdInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .keyboardType(.URL)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 11)
                     .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Text(l10n.t("classroom.setup.classroomKeyHint"))
+                Text(l10n.t("classroom.setup.clientIdHint"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
+            // Collapsible "How to get a Client ID" Quick Guide
+            DisclosureGroup(isExpanded: $showClientIdGuide) {
+                VStack(alignment: .leading, spacing: 8) {
+                    guideStep(number: "1", text: l10n.t("classroom.guide.step1"))
+                    guideStep(number: "2", text: l10n.t("classroom.guide.step2"))
+                    guideStep(number: "3", text: l10n.t("classroom.guide.step3"))
+                }
+                .padding(.top, 8)
+            } label: {
+                Label(l10n.t("classroom.guide.title"), systemImage: "questionmark.circle.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(12)
+            .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            // Primary "Sign in with Google" Button (ASWebAuthenticationSession PKCE S256)
+            Button {
+                Haptics.impact(.medium)
+                Task {
+                    await viewModel.signInWithGoogle(language: l10n.language)
+                    if viewModel.isConnected {
+                        withAnimation { showKeySetup = false }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if viewModel.isSigningInWithGoogle || viewModel.isLoadingClassroom {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "person.badge.key.fill")
+                    }
+                    Text(l10n.t("classroom.setup.signInGoogle"))
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .foregroundStyle(.white)
+                .background(
+                    (viewModel.isClientIdValid && !viewModel.isSigningInWithGoogle)
+                        ? Color.accentColor
+                        : Color.accentColor.opacity(0.42),
+                    in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+                )
+            }
+            .buttonStyle(SpringCardButtonStyle())
+            .disabled(!viewModel.isClientIdValid || viewModel.isSigningInWithGoogle)
+
+            Divider()
+
+            // 2. Optional Gemini API Key
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(l10n.t("classroom.setup.geminiKeyLabel").uppercased())
@@ -121,54 +187,87 @@ public struct ClassroomView: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 10) {
-                Button {
-                    Haptics.impact(.medium)
-                    Task {
-                        await viewModel.saveKeysAndSync(language: l10n.language)
-                        if viewModel.isConnected {
-                            withAnimation { showKeySetup = false }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        if viewModel.isLoadingClassroom {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                        }
-                        Text(l10n.t("classroom.setup.saveAndSync"))
-                            .fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .foregroundStyle(.white)
-                    .background(
-                        viewModel.classroomCredentialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? Color.accentColor.opacity(0.45)
-                            : Color.accentColor,
-                        in: RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    )
+            // 3. Collapsed Advanced Manual Token Fallback
+            DisclosureGroup(isExpanded: $showManualTokenFallback) {
+                VStack(alignment: .leading, spacing: 8) {
+                    SecureField(l10n.t("classroom.setup.classroomKeyPlaceholder"), text: $viewModel.classroomCredentialInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                    Text(l10n.t("classroom.setup.classroomKeyHint"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(SpringCardButtonStyle())
-                .disabled(viewModel.classroomCredentialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isLoadingClassroom)
+                .padding(.top, 8)
+            } label: {
+                Text(l10n.t("classroom.setup.advancedManualTitle"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            // Save Settings / Disconnect Action Row
+            HStack(spacing: 10) {
+                if viewModel.isConnected || !viewModel.classroomCredentialInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        Haptics.impact(.light)
+                        Task {
+                            await viewModel.saveKeysAndSync(language: l10n.language)
+                            if viewModel.isConnected {
+                                withAnimation { showKeySetup = false }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                            Text(l10n.t("classroom.setup.saveAndSync"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .foregroundStyle(Color.accentColor)
+                        .background(Color.accentColor.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(SpringCardButtonStyle())
+                    .disabled(viewModel.isLoadingClassroom)
+                }
 
                 if viewModel.isConnected {
                     Button(role: .destructive) {
                         Haptics.impact(.light)
-                        viewModel.disconnect()
+                        viewModel.disconnect(keepClientIdAndGeminiKey: true)
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.red)
-                            .frame(width: 46, height: 46)
-                            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        HStack(spacing: 5) {
+                            Image(systemName: "rectangle.portrait.and.arrow.right")
+                            Text(l10n.t("classroom.setup.disconnect"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .foregroundStyle(.red)
+                        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(SpringCardButtonStyle())
                 }
             }
         }
         .surfaceCard(padding: 18)
+    }
+
+    private func guideStep(number: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(number)
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(Color.accentColor, in: Circle())
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var connectedSummaryCard: some View {
@@ -187,8 +286,13 @@ public struct ClassroomView: View {
 
             Spacer()
 
-            if viewModel.hasGeminiKey {
-                StatusPill("Gemini AI", tint: .purple, icon: "sparkles")
+            HStack(spacing: 6) {
+                if viewModel.isPersistentOAuth {
+                    StatusPill(l10n.t("classroom.oauthAutoRefreshBadge"), tint: .green, icon: "arrow.triangle.2.circlepath")
+                }
+                if viewModel.hasGeminiKey {
+                    StatusPill("Gemini AI", tint: .purple, icon: "sparkles")
+                }
             }
         }
         .surfaceCard(cornerRadius: 16, padding: 14, tint: .green)
@@ -463,6 +567,27 @@ public struct ClassroomView: View {
         case "urgent": return .red
         case "soon": return .orange
         default: return .blue
+        }
+    }
+
+    private func oauthErrorMessage(_ err: GoogleOAuthError) -> String {
+        switch err {
+        case .invalidClientId:
+            return l10n.t("classroom.oauth.error.invalidClientId")
+        case .cancelled:
+            return l10n.t("classroom.oauth.error.cancelled")
+        case .stateMismatch, .invalidResponse:
+            return l10n.t("error.decoding")
+        case .adminPolicyEnforced:
+            return l10n.t("classroom.oauth.error.adminBlocked")
+        case .accessDenied:
+            return l10n.t("classroom.oauth.error.accessDenied")
+        case .refreshTokenExpired:
+            return l10n.t("classroom.oauth.error.refreshExpired")
+        case .oauthError(let code, let desc):
+            return l10n.t("error.server", desc ?? code)
+        case .networkFailure:
+            return l10n.t("error.network")
         }
     }
 

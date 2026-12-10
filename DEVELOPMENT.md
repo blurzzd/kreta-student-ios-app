@@ -37,3 +37,9 @@ To run on a personal physical iPhone from Xcode:
 2. Open `KretaStudent.xcodeproj`.
 3. Under **KretaStudent target → Signing & Capabilities**, check **Automatically manage signing** and pick your Apple ID team.
 4. Do **not** commit personal `DEVELOPMENT_TEAM` IDs, `.mobileprovision` files, or `.p12` certificates.
+
+## 5. Google Classroom OAuth (`extrafeatures` Branch)
+
+On the `extrafeatures` branch, `GoogleClassroomAuthenticator.swift` implements Bring-Your-Own **Google Cloud iOS Client ID** OAuth 2.0 with PKCE (`S256`) and `ASWebAuthenticationSession`:
+- No `client_secret` or hardcoded `Info.plist` URL scheme is required — the reversed Client ID scheme (`com.googleusercontent.apps.<prefix>`) is derived dynamically at runtime.
+- Tokens (`googleClientId`, `classroomCredential`, `refreshToken`, `accessTokenExpiresAt`) and optional `geminiApiKey` are stored strictly in Apple Keychain (`ClassroomCredentialsStore`) and refreshed proactively when within 60 seconds of expiry or on HTTP 401.

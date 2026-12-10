@@ -133,12 +133,46 @@ public struct ClassroomDeadlineAnalysis: Codable, Equatable, Sendable {
 // MARK: - Keychain Integration Credentials Store
 
 public struct ClassroomIntegrationKeys: Codable, Equatable, Sendable {
+    /// Current Google Classroom OAuth 2.0 access token (or legacy manually pasted token).
     public var classroomCredential: String
     public var geminiApiKey: String
+    /// User-supplied Google Cloud iOS OAuth Client ID (`<prefix>.apps.googleusercontent.com`).
+    public var googleClientId: String
+    /// Long-lived OAuth 2.0 refresh token issued by Google (`access_type=offline`).
+    public var refreshToken: String
+    /// Expiration timestamp of `classroomCredential` when obtained via OAuth 2.0.
+    public var accessTokenExpiresAt: Date?
 
-    public init(classroomCredential: String = "", geminiApiKey: String = "") {
+    public init(
+        classroomCredential: String = "",
+        geminiApiKey: String = "",
+        googleClientId: String = "",
+        refreshToken: String = "",
+        accessTokenExpiresAt: Date? = nil
+    ) {
         self.classroomCredential = classroomCredential
         self.geminiApiKey = geminiApiKey
+        self.googleClientId = googleClientId
+        self.refreshToken = refreshToken
+        self.accessTokenExpiresAt = accessTokenExpiresAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case classroomCredential
+        case geminiApiKey
+        case googleClientId
+        case refreshToken
+        case accessTokenExpiresAt
+    }
+
+    /// Backward-compatible decoder: older Keychain entries without OAuth fields decode cleanly.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.classroomCredential = try container.decodeIfPresent(String.self, forKey: .classroomCredential) ?? ""
+        self.geminiApiKey = try container.decodeIfPresent(String.self, forKey: .geminiApiKey) ?? ""
+        self.googleClientId = try container.decodeIfPresent(String.self, forKey: .googleClientId) ?? ""
+        self.refreshToken = try container.decodeIfPresent(String.self, forKey: .refreshToken) ?? ""
+        self.accessTokenExpiresAt = try container.decodeIfPresent(Date.self, forKey: .accessTokenExpiresAt)
     }
 
     public var hasClassroomCredential: Bool {
@@ -148,30 +182,70 @@ public struct ClassroomIntegrationKeys: Codable, Equatable, Sendable {
     public var hasGeminiApiKey: Bool {
         !geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    public var hasValidClientId: Bool {
+        GoogleClassroomAuthenticator.parseClientID(googleClientId) != nil
+    }
+
+    public var hasOAuthRefreshToken: Bool {
+        !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var isAccessTokenExpired: Bool {
+        isAccessTokenExpired(at: Date())
+    }
+
+    /// Treats tokens within 60 seconds of expiry (or missing) as expired so refresh happens proactively.
+    public func isAccessTokenExpired(at now: Date) -> Bool {
+        guard hasClassroomCredential else { return true }
+        guard let expiresAt = accessTokenExpiresAt else { return false }
+        return expiresAt.timeIntervalSince(now) <= 60
+    }
+
+    public var isClassroomConnected: Bool {
+        hasClassroomCredential || (hasOAuthRefreshToken && hasValidClientId)
+    }
 }
 
 public final class ClassroomCredentialsStore: @unchecked Sendable {
     private static let storageKey = "extrafeatures_classroom_gemini_keys_v1"
     private let secureStore: SecureStore
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
 
     public init(secureStore: SecureStore = KeychainStore(service: "hu.kretastudent.integrations")) {
         self.secureStore = secureStore
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        self.encoder = enc
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        self.decoder = dec
     }
 
     public func load() -> ClassroomIntegrationKeys {
-        guard let data = secureStore.load(forKey: Self.storageKey),
-              let decoded = try? JSONDecoder().decode(ClassroomIntegrationKeys.self, from: data) else {
+        guard let data = secureStore.load(forKey: Self.storageKey) else {
             return ClassroomIntegrationKeys()
         }
-        return decoded
+        if let decoded = try? decoder.decode(ClassroomIntegrationKeys.self, from: data) {
+            return decoded
+        }
+        // Fallback for legacy Keychain entries encoded with default Date strategy
+        if let legacy = try? JSONDecoder().decode(ClassroomIntegrationKeys.self, from: data) {
+            return legacy
+        }
+        return ClassroomIntegrationKeys()
     }
 
     public func save(_ keys: ClassroomIntegrationKeys) {
         let cleaned = ClassroomIntegrationKeys(
             classroomCredential: keys.classroomCredential.trimmingCharacters(in: .whitespacesAndNewlines),
-            geminiApiKey: keys.geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            geminiApiKey: keys.geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            googleClientId: keys.googleClientId.trimmingCharacters(in: .whitespacesAndNewlines),
+            refreshToken: keys.refreshToken.trimmingCharacters(in: .whitespacesAndNewlines),
+            accessTokenExpiresAt: keys.accessTokenExpiresAt
         )
-        if let data = try? JSONEncoder().encode(cleaned) {
+        if let data = try? encoder.encode(cleaned) {
             try? secureStore.save(data, forKey: Self.storageKey)
         }
     }

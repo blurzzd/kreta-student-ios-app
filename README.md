@@ -155,3 +155,15 @@ To install on a physical iPhone:
 - **Full message body unavailable:** The inbox listing endpoint (`POST /api/v1/uzenet/postaladaelemek/beerkezett`) is verified, while fetching full individual message bodies and binary attachments (`files.e-kreta.hu`) was not captured and is not fabricated.
 - **Cookie-based session timeout:** KRÉTA web sessions expire after ~45 minutes of inactivity; expired sessions are detected cleanly and prompt re-authentication.
 - **No KRÉTA Mobile v3 API:** Only the verified web portal and eÜgyintézés BFF endpoints are integrated.
+
+---
+
+## Extra Features Branch (`extrafeatures`) — Google Classroom & Gemini AI
+
+The optional `extrafeatures` branch adds Google Classroom homework syncing (using persistent **Google OAuth 2.0 iOS PKCE + Refresh Token**) and optional **Gemini AI** deadline analysis without modifying `main`:
+
+1. Create a Google Cloud project (use a personal `@gmail.com` if your school blocks Google Cloud Console) and enable **Google Classroom API**.
+2. Under **Google Auth Platform → Audience**, choose **External** and click **Publish App** so refresh tokens do not expire after 7 days.
+3. Under **Clients**, create an **iOS** OAuth Client ID (`<prefix>.apps.googleusercontent.com`).
+4. Paste the Client ID into **Tasks → Classroom** (or **More → Google Classroom**) in the app and tap **Sign in with Google** with your school Classroom account. No app rebuild or hardcoded URL scheme in `Info.plist` is needed (`ASWebAuthenticationSession` handles the reversed-client-ID callback dynamically at runtime).
+5. Optionally paste a **Gemini API Key** from Google AI Studio to generate prioritized task lists and deadline study plans in Hungarian or English.

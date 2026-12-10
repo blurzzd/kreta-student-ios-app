@@ -4,6 +4,7 @@ public enum GeminiAnalyzerError: Error, Equatable, Sendable {
     case missingApiKey
     case invalidApiKey
     case rateLimited
+    case serverError(String)
     case networkFailure(String)
     case invalidResponse
 }
@@ -17,21 +18,25 @@ public protocol GeminiDeadlineAnalyzing: Sendable {
     ) async throws -> ClassroomDeadlineAnalysis
 }
 
-/// Real Gemini REST API (`gemini-2.5-flash`) client that analyzes Google Classroom assignments
-/// and deadlines, returning a structured workload summary, prioritized task order, time estimates,
-/// and study plan tips in the student's active app language (Hungarian or English).
+/// Real Gemini REST API (`gemini-2.5-flash` with `gemini-2.0-flash` fallback) client that analyzes
+/// Google Classroom assignments and deadlines using structured JSON outputs (`responseSchema`),
+/// returning a workload summary, prioritized task order, time estimates, and study plan tips
+/// in the student's active app language (Hungarian or English).
 /// Passes the API key via `x-goog-api-key` header (never in URLs or logs).
 public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked Sendable {
     private let session: URLSession
-    private let endpointURL = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!
+    private static let modelEndpoints: [URL] = [
+        URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")!,
+        URL(string: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")!
+    ]
 
     public init(session: URLSession? = nil) {
         if let session {
             self.session = session
         } else {
             let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = 30
-            config.timeoutIntervalForResource = 60
+            config.timeoutIntervalForRequest = 35
+            config.timeoutIntervalForResource = 65
             self.session = URLSession(configuration: config)
         }
     }
@@ -48,54 +53,125 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         }
 
         let prompt = Self.buildPrompt(assignments: assignments, language: language, now: now)
-        let payload: [String: Any] = [
-            "contents": [
-                [
-                    "parts": [
-                        ["text": prompt]
+        let responseSchema: [String: Any] = [
+            "type": "OBJECT",
+            "properties": [
+                "summary": ["type": "STRING"],
+                "workloadLevel": [
+                    "type": "STRING",
+                    "enum": ["low", "moderate", "high", "critical"]
+                ],
+                "prioritizedTasks": [
+                    "type": "ARRAY",
+                    "items": [
+                        "type": "OBJECT",
+                        "properties": [
+                            "title": ["type": "STRING"],
+                            "courseName": ["type": "STRING"],
+                            "urgency": [
+                                "type": "STRING",
+                                "enum": ["urgent", "soon", "later"]
+                            ],
+                            "estimatedMinutes": ["type": "INTEGER"],
+                            "dueLabel": ["type": "STRING"],
+                            "actionTip": ["type": "STRING"]
+                        ],
+                        "required": ["title", "courseName", "urgency", "actionTip"]
                     ]
+                ],
+                "studyPlanTips": [
+                    "type": "ARRAY",
+                    "items": ["type": "STRING"]
                 ]
             ],
-            "generationConfig": [
-                "temperature": 0.2,
-                "responseMimeType": "application/json"
-            ]
+            "required": ["summary", "workloadLevel", "prioritizedTasks", "studyPlanTips"]
         ]
 
-        var request = URLRequest(url: endpointURL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(trimmedKey, forHTTPHeaderField: "x-goog-api-key")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        var lastError: GeminiAnalyzerError = .invalidResponse
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw GeminiAnalyzerError.networkFailure(error.localizedDescription)
+        for (index, endpointURL) in Self.modelEndpoints.enumerated() {
+            var generationConfig: [String: Any] = [
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+                "responseSchema": responseSchema
+            ]
+            // Disable thinking tokens on 2.5-flash so response is fast, clean JSON without thought parts
+            if endpointURL.absoluteString.contains("gemini-2.5") {
+                generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+            }
+
+            let payload: [String: Any] = [
+                "contents": [
+                    [
+                        "parts": [
+                            ["text": prompt]
+                        ]
+                    ]
+                ],
+                "generationConfig": generationConfig
+            ]
+
+            var request = URLRequest(url: endpointURL)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(trimmedKey, forHTTPHeaderField: "x-goog-api-key")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch {
+                throw GeminiAnalyzerError.networkFailure(error.localizedDescription)
+            }
+
+            guard let http = response as? HTTPURLResponse else {
+                throw GeminiAnalyzerError.networkFailure("Non-HTTP response")
+            }
+
+            if http.statusCode == 401 || http.statusCode == 403 {
+                throw GeminiAnalyzerError.invalidApiKey
+            }
+            if http.statusCode == 429 {
+                throw GeminiAnalyzerError.rateLimited
+            }
+
+            // If primary model returns 404/503 (unavailable/overloaded) or 400 on thinkingConfig, try fallback model
+            if !(200...299).contains(http.statusCode) {
+                let apiMsg = Self.extractAPIErrorMessage(from: data)
+                if http.statusCode == 400 && (apiMsg?.lowercased().contains("api key") == true || apiMsg?.lowercased().contains("api_key") == true) {
+                    throw GeminiAnalyzerError.invalidApiKey
+                }
+                if index + 1 < Self.modelEndpoints.count && (http.statusCode == 404 || http.statusCode == 503 || http.statusCode == 400) {
+                    lastError = apiMsg.map { .serverError($0) } ?? .serverError("HTTP \(http.statusCode)")
+                    continue
+                }
+                if let apiMsg {
+                    throw GeminiAnalyzerError.serverError(apiMsg)
+                }
+                throw GeminiAnalyzerError.serverError("HTTP \(http.statusCode)")
+            }
+
+            return try Self.decodeAnalysisResponse(from: data, now: now)
         }
 
-        guard let http = response as? HTTPURLResponse else {
-            throw GeminiAnalyzerError.networkFailure("Non-HTTP response")
-        }
+        throw lastError
+    }
 
-        if http.statusCode == 400 || http.statusCode == 401 || http.statusCode == 403 {
-            throw GeminiAnalyzerError.invalidApiKey
-        }
-        if http.statusCode == 429 {
-            throw GeminiAnalyzerError.rateLimited
-        }
-        guard (200...299).contains(http.statusCode) else {
-            throw GeminiAnalyzerError.invalidResponse
-        }
-
+    static func decodeAnalysisResponse(from data: Data, now: Date) throws -> ClassroomDeadlineAnalysis {
         guard let envelope = try? JSONDecoder().decode(GeminiEnvelope.self, from: data),
-              let rawText = envelope.candidates?.first?.content?.parts?.first?.text else {
+              let parts = envelope.candidates?.first?.content?.parts else {
             throw GeminiAnalyzerError.invalidResponse
         }
 
-        let cleanedJSON = Self.stripCodeFences(rawText)
+        // Skip internal reasoning parts (`thought == true`) from Gemini 2.5 models and join actual output text
+        let outputParts = parts.filter { $0.thought != true }.compactMap(\.text)
+        let rawText = (outputParts.isEmpty ? parts.compactMap(\.text) : outputParts).joined(separator: "\n")
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw GeminiAnalyzerError.invalidResponse
+        }
+
+        let cleanedJSON = Self.extractJSONObject(from: Self.stripCodeFences(rawText))
         guard let jsonData = cleanedJSON.data(using: .utf8),
               let parsed = try? JSONDecoder().decode(GeminiAnalysisPayload.self, from: jsonData) else {
             throw GeminiAnalyzerError.invalidResponse
@@ -134,22 +210,11 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         You are an academic planning assistant for a high school student. Today is \(todayStr).
         \(langInstruction)
         Analyze the following pending Google Classroom assignments and deadlines.
-        Return ONLY valid JSON matching this exact schema:
-        {
-          "summary": "2-3 sentence overview of upcoming workload and tightest deadlines",
-          "workloadLevel": "low | moderate | high | critical",
-          "prioritizedTasks": [
-            {
-              "title": "assignment title",
-              "courseName": "course name",
-              "urgency": "urgent | soon | later",
-              "estimatedMinutes": 30,
-              "dueLabel": "short human due label",
-              "actionTip": "concrete 1-sentence first step"
-            }
-          ],
-          "studyPlanTips": ["2 to 4 short actionable scheduling tips (flag any clustered deadlines)"]
-        }
+        Return ONLY valid JSON matching the required schema:
+        - summary: 2-3 sentence overview of upcoming workload and tightest deadlines
+        - workloadLevel: one of "low", "moderate", "high", "critical"
+        - prioritizedTasks: ordered list with title, courseName, urgency ("urgent"|"soon"|"later"), estimatedMinutes (integer), dueLabel, and a concrete 1-sentence actionTip
+        - studyPlanTips: 2 to 4 short actionable scheduling tips (flag any clustered deadlines)
 
         Assignments:
         \(lines.isEmpty ? "(No pending assignments)" : lines.joined(separator: "\n"))
@@ -169,6 +234,33 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func extractJSONObject(from text: String) -> String {
+        guard let start = text.firstIndex(of: "{"),
+              let end = text.lastIndex(of: "}"),
+              start <= end else {
+            return text
+        }
+        return String(text[start...end])
+    }
+
+    private static func extractAPIErrorMessage(from data: Data) -> String? {
+        guard let decoded = try? JSONDecoder().decode(GeminiErrorEnvelope.self, from: data),
+              let message = decoded.error?.message,
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return message
+    }
+
+    private struct GeminiErrorEnvelope: Decodable {
+        let error: APIError?
+        struct APIError: Decodable {
+            let code: Int?
+            let message: String?
+            let status: String?
+        }
+    }
+
     private struct GeminiEnvelope: Decodable {
         let candidates: [Candidate]?
         struct Candidate: Decodable {
@@ -179,6 +271,7 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         }
         struct Part: Decodable {
             let text: String?
+            let thought: Bool?
         }
     }
 
@@ -187,5 +280,20 @@ public final class GeminiDeadlineAnalyzer: GeminiDeadlineAnalyzing, @unchecked S
         let workloadLevel: String
         let prioritizedTasks: [GeminiPrioritizedTask]
         let studyPlanTips: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case summary
+            case workloadLevel
+            case prioritizedTasks
+            case studyPlanTips
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+            self.workloadLevel = try c.decodeIfPresent(String.self, forKey: .workloadLevel) ?? "moderate"
+            self.prioritizedTasks = try c.decodeIfPresent([GeminiPrioritizedTask].self, forKey: .prioritizedTasks) ?? []
+            self.studyPlanTips = try c.decodeIfPresent([String].self, forKey: .studyPlanTips) ?? []
+        }
     }
 }

@@ -106,6 +106,34 @@ public struct GeminiPrioritizedTask: Codable, Identifiable, Equatable, Sendable 
         self.dueLabel = dueLabel
         self.actionTip = actionTip
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case title
+        case courseName
+        case urgency
+        case estimatedMinutes
+        case dueLabel
+        case actionTip
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? "—"
+        self.courseName = try c.decodeIfPresent(String.self, forKey: .courseName) ?? ""
+        self.urgency = (try c.decodeIfPresent(String.self, forKey: .urgency) ?? "soon").lowercased()
+        if let intVal = try? c.decodeIfPresent(Int.self, forKey: .estimatedMinutes) {
+            self.estimatedMinutes = intVal
+        } else if let dblVal = try? c.decodeIfPresent(Double.self, forKey: .estimatedMinutes) {
+            self.estimatedMinutes = Int(dblVal.rounded())
+        } else if let strVal = try? c.decodeIfPresent(String.self, forKey: .estimatedMinutes),
+                  let parsed = Int(strVal.filter(\.isNumber)) {
+            self.estimatedMinutes = parsed
+        } else {
+            self.estimatedMinutes = nil
+        }
+        self.dueLabel = try c.decodeIfPresent(String.self, forKey: .dueLabel)
+        self.actionTip = try c.decodeIfPresent(String.self, forKey: .actionTip) ?? ""
+    }
 }
 
 public struct ClassroomDeadlineAnalysis: Codable, Equatable, Sendable {

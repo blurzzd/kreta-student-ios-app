@@ -192,6 +192,40 @@ final class ClassroomAndGeminiTests: XCTestCase {
         XCTAssertEqual(analysis.studyPlanTips.count, 1)
     }
 
+    func testGeminiDeadlineAnalyzerSkipsThinkingPartsAndHandlesLenientTypes() async throws {
+        MockClassroomGeminiProtocol.handler = { _ in
+            // Simulates Gemini 2.5 Flash returning a `thought: true` reasoning part first,
+            // followed by JSON with string `estimatedMinutes` and omitted optional arrays.
+            let answerJSON = #"{"summary":"Nyugodt hét.","workloadLevel":"low","prioritizedTasks":[{"title":"Beadandó","courseName":"Töri","urgency":"later","estimatedMinutes":"45"}]}"#
+            let escaped = answerJSON.replacingOccurrences(of: "\"", with: "\\\"")
+            let envelope = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [
+                    { "thought": true, "text": "Let me analyze the deadlines step by step..." },
+                    { "text": "\(escaped)" }
+                  ]
+                }
+              }]
+            }
+            """
+            return (200, Data(envelope.utf8))
+        }
+
+        let analyzer = GeminiDeadlineAnalyzer(session: makeMockSession())
+        let analysis = try await analyzer.analyzeDeadlines(
+            assignments: [],
+            apiKey: "AIzaGeminiTestKey",
+            language: .hungarian,
+            now: Date()
+        )
+        XCTAssertEqual(analysis.summary, "Nyugodt hét.")
+        XCTAssertEqual(analysis.workloadLevel, "low")
+        XCTAssertEqual(analysis.prioritizedTasks.first?.estimatedMinutes, 45)
+        XCTAssertTrue(analysis.studyPlanTips.isEmpty)
+    }
+
     @MainActor
     func testClassroomCredentialsStoreAndViewModelDisconnect() {
         let store = ClassroomCredentialsStore(secureStore: ClassroomMemorySecureStore())
